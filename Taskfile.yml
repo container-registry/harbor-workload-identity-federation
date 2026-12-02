@@ -451,6 +451,18 @@ tasks:
       - task: helm-template
       - task: helm-schema-check
       - task: examples-check
+      - task: svgbob-check
+
+  svgbob:
+    desc: Regenerate the Kroki SVGBob image links in Markdown (diagram source sits in the HTML comment above each link)
+    aliases: [kroki]
+    cmds:
+      - python3 scripts/svgbob.py
+
+  svgbob-check:
+    desc: Fail if a Kroki SVGBob image link no longer matches its diagram
+    cmds:
+      - python3 scripts/svgbob.py --check
 
   spellcheck:
     desc: Run spell checker (mirrors CI)
