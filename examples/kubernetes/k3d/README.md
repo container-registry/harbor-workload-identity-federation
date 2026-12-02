@@ -44,7 +44,7 @@ kubectl get pod httpd -w
 
 ## Harbor Has To Reach the Issuer
 
-A k3d cluster on your machine is not reachable from a hosted Harbor, so online JWKS validation will not work. Configure the Trusted Issuer with inline JWKS instead:
+A k3d cluster on your machine is not reachable from a hosted Harbor, so online validation will not work. Configure the Trusted Issuer with inline JWKS instead. A Harbor on the same machine or in the cluster can validate online with the cluster CA as `ca_bundle`; see [Harbor Setup](../README.md#harbor-setup).
 
 ```bash
 kubectl get --raw "$(kubectl get --raw /.well-known/openid-configuration | jq -r .jwks_uri)"

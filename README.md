@@ -659,8 +659,10 @@ H=harbor.example.com
 AUD=harbor.example.com
 A=(-u 'admin:<password>' -H "Content-Type: application/json")
 
-curl -s "${A[@]}" -X PUT "https://$H/api/v2.0/configurations" \
-  -d '{"enable_commercial_federated_robot_accounts":true}'
+# Feature gate. On Harbor 2.15 use PUT /api/v2.0/configurations with
+# {"enable_commercial_federated_robot_accounts":true} instead.
+curl -s "${A[@]}" -X PUT "https://$H/api/v2.0/features/enable_commercial_federated_robot_accounts" \
+  -d '{"enabled":true}'
 
 JWKS=$(kubectl get --raw "$(kubectl get --raw /.well-known/openid-configuration | jq -r .jwks_uri)")
 ISS=$(kubectl get --raw /.well-known/openid-configuration | jq -r .issuer)
@@ -784,7 +786,7 @@ spec:
 
 The commands are in the Quick Start above. In short:
 
-1. **Turn on the feature gate** (admin, once): `PUT /api/v2.0/configurations` with `enable_commercial_federated_robot_accounts` set to `true`. Every federated robot call returns 403 until then. The robot here is system-level; a project-level robot (`level: project`) also needs `enable_project_federated_robot_accounts`.
+1. **Turn on the feature gate** (admin, once): `PUT /api/v2.0/features/enable_commercial_federated_robot_accounts` with `{"enabled":true}`, or on Harbor 2.15 `PUT /api/v2.0/configurations` with `enable_commercial_federated_robot_accounts` set to `true`. Every federated robot call returns 403 until then. The robot here is system-level; a project-level robot (`level: project`) also needs `enable_project_federated_robot_accounts`.
 
 2. **Create a Trusted Issuer in Harbor:**
    - Issuer: the value of `kubectl get --raw /.well-known/openid-configuration | jq -r .issuer`

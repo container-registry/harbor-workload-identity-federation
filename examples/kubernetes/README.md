@@ -78,7 +78,7 @@ ISS=$(kubectl get --raw /.well-known/openid-configuration | jq -r .issuer)
 echo "$ISS"
 ```
 
-`audience` is a field on the Trusted Issuer, and Harbor refuses the issuer without it (`400 audience is required`). If the issuer is not reachable from Harbor, as on kind, k3d, k3s, RKE2 and Talos, use offline validation and pass the cluster's public keys inline:
+`audience` is a field on the Trusted Issuer, and Harbor refuses the issuer without it (`400 audience is required`). If Harbor cannot reach the issuer, as with a hosted Harbor and a cluster on a laptop or a private network, use offline validation and pass the cluster's public keys inline. Paste public keys only: Harbor refuses a key that carries private parts. Offline keys do not follow rotation: when the cluster's signing key changes, update `jwks_keys` on the issuer.
 
 ```bash
 JWKS=$(kubectl get --raw "$(kubectl get --raw /.well-known/openid-configuration | jq -r .jwks_uri)")
@@ -99,6 +99,41 @@ curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers/validate" -d "$TI
 ```
 
 Harbor releases older than 2.15.16 and 2.16.1 answer `openid_config_url is required for online validation`. There, add `openid_config_url:(($iss|sub("/$";""))+"/.well-known/openid-configuration")` to the body there. Create the issuer once `errors` is `null`:
+
+```bash
+TI=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d "$TI_BODY" | jq -r '.id // empty')
+```
+
+**A private cluster Harbor can reach.** When Harbor runs in the same cluster, or on a network that reaches the API server, it can validate online and follow key rotation itself, with no copy of the keys to keep current. Four things have to hold:
+
+- The issuer URL resolves and connects from harbor-core. The default issuer, `https://kubernetes.default.svc.cluster.local`, does when Harbor runs in the cluster it trusts. Otherwise set the API server's `--service-account-issuer` to a URL Harbor can reach and the API server certificate covers. Harbor also fetches the `jwks_uri` named in the discovery document, which is usually the API server's own address.
+- Anonymous requests can read the discovery document and the keys. Kubernetes grants that to authenticated service accounts only, and Harbor does not authenticate. The built-in `system:service-account-issuer-discovery` role covers the two public discovery endpoints and nothing else. The binding needs the API server's anonymous auth, which some hardened profiles turn off with `--anonymous-auth=false`:
+
+  ```bash
+  kubectl create clusterrolebinding oidc-discovery-anonymous \
+    --clusterrole=system:service-account-issuer-discovery --group=system:unauthenticated
+  ```
+
+- Harbor's egress policy lets harbor-core reach those addresses. Trusted issuer fetches follow `HARBOR_TRUSTED_ISSUER_EGRESS_POLICY` and `HARBOR_TRUSTED_ISSUER_EGRESS_ALLOWLIST`, and fall back to the webhook egress settings when those are unset. The Harbor 2.16 chart sets the webhook policy to `block_restricted`, which allows private networks. With the 2.15 chart defaults, or under `public_only`, Harbor answers `the URL's host is not allowed by the trusted issuer egress policy` until the issuer and JWKS hosts are allowlisted, as host names or CIDRs separated by commas, through `core.extraEnv`:
+
+  ```yaml
+  core:
+    extraEnv:
+      - name: HARBOR_TRUSTED_ISSUER_EGRESS_ALLOWLIST
+        value: kubernetes.default.svc.cluster.local,10.0.0.10/32
+  ```
+
+- Harbor trusts the API server certificate. Give the cluster CA as the issuer's `ca_bundle`. Harbor then trusts that CA alone for this issuer's requests, in place of the system roots, so nothing has to be mounted into harbor-core. Without it, validate answers `failed to fetch OpenID discovery document`.
+
+```bash
+kubectl get configmap kube-root-ca.crt -n default -o jsonpath='{.data.ca\.crt}' > cluster-ca.pem
+TI_BODY=$(jq -n --arg iss "$ISS" --arg a "$AUD" --arg n my-cluster --rawfile ca cluster-ca.pem \
+  '{name:$n,issuer:$iss,audience:$a,ca_bundle:$ca}')
+curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers/validate" -d "$TI_BODY" \
+  | jq '{issuer, supported_algorithms, errors}'
+```
+
+On Harbor releases older than 2.15.16 and 2.16.1, add `openid_config_url` to the body as above. Create the issuer once `errors` is `null`:
 
 ```bash
 TI=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d "$TI_BODY" | jq -r '.id // empty')
