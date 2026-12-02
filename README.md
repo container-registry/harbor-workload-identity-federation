@@ -365,7 +365,7 @@ See full example workflow: [`examples/github-actions/example_1.yml`](examples/gi
 4. **Token Claims**: GitHub Actions OIDC tokens include claims such as:
    - `iss`: Issuer (always `https://token.actions.githubusercontent.com`)
    - `aud`: Audience (your registry domain)
-   - `sub`: Subject (e.g., `repo:owner/repo:ref:refs/heads/main`)
+   - `sub`: Subject. Its shape differs between repositories and triggers; see [Example JWT Token](#example-jwt-token)
    - `repository`: Repository name
    - `repository_owner`: Repository owner
    - `actor`: User who triggered the workflow
@@ -454,6 +454,10 @@ Here's an example of what a GitHub Actions OIDC token looks like. It comes from 
 | `repository_owner` | Organization or user | `container-registry` |
 | `ref` | Git reference | `refs/heads/main` |
 | `actor` | User who triggered the workflow | `Vad1mo` |
+
+`sub` does not have the same shape on every repository. The token above has `repo:<owner>/<repo>:ref:refs/heads/main`. Tokens for some repositories carry the owner and repository IDs as well, as in `repo:<owner>@<owner_id>/<repo>@<repo_id>:ref:refs/heads/main`. The part after the repository also changes with the trigger, for example `:environment:<name>` or `:pull_request`, and organizations and repositories can customize the claim. A `sub` rule copied from the example above therefore may match nothing, and the login gets `401 Unauthorized`.
+
+Match on `repository_id` or `repository` instead. `repository_id` is the safer one: it stays with the repository through a rename, and a repository that later takes over the old name gets a different ID. `repository` has the same `<owner>/<repo>` form on every repository and is easier to read. Neither one limits the branch, so add a second rule on `ref`, such as `refs/heads/main`, to keep that restriction; a robot matches only when all of its rules match. If you do need a `sub` rule, copy the value from a token your own workflow mints, as shown under [Debugging JWT Tokens](#debugging-jwt-tokens).
 
 ---
 
