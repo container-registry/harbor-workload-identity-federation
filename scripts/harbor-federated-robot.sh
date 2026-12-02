@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 #
-# Set up the Harbor side of a federated robot pull: a Trusted Issuer pointed at
-# a cluster's OIDC discovery document, a robot account bound to it, and the
+# Set up the Harbor side of a federated robot pull: a Trusted Issuer for a
+# cluster's issuer URL, a robot account bound to it, and the
 # claim rule that decides which service account token is allowed to become that
 # robot.
 #
-# Needs Harbor 2.15.12 or newer, where the audience is a field of the Trusted
-# Issuer and iss and aud are no longer accepted as claim rules. An existing
+# Needs Harbor 2.15.16, 2.16.1, 2.17.0 or newer, which check a Trusted Issuer
+# through POST /trusted-issuers/validate and accept a per-issuer CA bundle. The
+# audience is a field of the Trusted Issuer there, and iss and aud are not
+# accepted as claim rules. An existing
 # Trusted Issuer without an audience, left over from an upgrade, gets
 # OIDC_AUDIENCE set on it.
 #
@@ -27,8 +29,14 @@
 #   HARBOR_USER       a user that can administer the project
 #   HARBOR_PASS       its password, read from the environment and never logged
 #   HARBOR_PROJECT    the project the robot can pull from
-#   OIDC_ISSUER       the cluster's issuer URL
-#   OIDC_DISCOVERY    default "${OIDC_ISSUER}/.well-known/openid-configuration"
+#   OIDC_ISSUER       the cluster's issuer URL, exactly as the token's iss
+#                     claim has it, trailing slash included
+#   OIDC_DISCOVERY    optional; the discovery document URL, only when it is not
+#                     at ${OIDC_ISSUER}/.well-known/openid-configuration or the
+#                     Harbor release requires it
+#   OIDC_CA_FILE      optional; PEM file with the CA certificates of the
+#                     issuer's HTTPS endpoints, for an issuer signed by a
+#                     private CA. Harbor trusts only these for this issuer.
 #   OIDC_AUDIENCE     default the HARBOR_URL host; the Trusted Issuer's
 #                     audience, equal to the chart's registry.audience
 #   SUBJECT           system:serviceaccount:<namespace>:<name>
@@ -55,6 +63,11 @@ require_env() {
 }
 
 require_env HARBOR_URL HARBOR_USER HARBOR_PASS HARBOR_PROJECT
+
+if [ -n "${OIDC_CA_FILE:-}" ] && [ ! -r "${OIDC_CA_FILE}" ]; then
+  red "OIDC_CA_FILE ${OIDC_CA_FILE} is not readable"
+  exit 1
+fi
 
 HARBOR_HOST="${HARBOR_URL#*://}"
 HARBOR_HOST="${HARBOR_HOST%%/*}"
@@ -91,47 +104,31 @@ project_id() {
     | head -1
 }
 
+# Without a query Harbor lists only system-level issuers and robots, and both
+# of these belong to the project.
+project_query() {
+  echo "q=Level%3Dproject,ProjectID%3D$(project_id)&page_size=100"
+}
+
 idp_id() {
-  api GET "/trusted-issuers?page_size=100" \
+  api GET "/trusted-issuers?$(project_query)" \
     | jq -r --arg n "${IDP_NAME}" '.[]? | select(.name == $n) | .id' | head -1
 }
 
 # Harbor names a project robot "robot$<project>+<name>", so match on the suffix
 # rather than on what was asked for.
 robot_id() {
-  api GET "/robots?page_size=100" \
+  api GET "/robots?$(project_query)" \
     | jq -r --arg n "+${ROBOT_NAME}" '.[]? | select(.name | endswith($n)) | .id' | head -1
 }
 
 cmd_setup() {
   require_env OIDC_ISSUER SUBJECT
-  local discovery="${OIDC_DISCOVERY:-${OIDC_ISSUER%/}/.well-known/openid-configuration}"
 
   local pid
   pid=$(project_id)
   [ -n "${pid}" ] || { red "project ${HARBOR_PROJECT} not found"; exit 1; }
   echo "project:   ${HARBOR_PROJECT} (id ${pid})"
-
-  # Harbor fetches the discovery document itself, from wherever Harbor runs.
-  # Reaching it from here proves nothing, so ask Harbor to do it first: a
-  # firewall between Harbor and the cluster issuer fails here, with a clear
-  # message, rather than later as a token that will not validate.
-  echo "checking Harbor can reach ${discovery}"
-  local ping
-  ping=$(api POST "/trusted-issuers/openid-config" \
-    "$(jq -nc --arg u "${discovery}" '{openid_config_url: $u}')")
-  local derived
-  derived=$(echo "${ping}" | jq -r '.issuer // empty')
-  if [ -z "${derived}" ]; then
-    red "Harbor could not read the discovery document"
-    echo "${ping}" >&2
-    exit 1
-  fi
-  if [ "${derived}" != "${OIDC_ISSUER%/}" ]; then
-    red "discovery document says issuer ${derived}, expected ${OIDC_ISSUER%/}"
-    exit 1
-  fi
-  green "reachable, issuer ${derived}"
 
   local iid
   iid=$(idp_id)
@@ -141,8 +138,8 @@ cmd_setup() {
     local existing aud have_iss
     existing=$(api GET "/trusted-issuers/${iid}")
     have_iss=$(echo "${existing}" | jq -r '.issuer // empty')
-    if [ "${have_iss%/}" != "${OIDC_ISSUER%/}" ]; then
-      red "issuer ${IDP_NAME} is for ${have_iss}, expected ${OIDC_ISSUER%/}; pick another IDP_NAME"
+    if [ "${have_iss}" != "${OIDC_ISSUER}" ]; then
+      red "issuer ${IDP_NAME} is for ${have_iss}, expected ${OIDC_ISSUER}; pick another IDP_NAME"
       exit 1
     fi
     # The audience is immutable once set, but an issuer created before Harbor
@@ -174,14 +171,36 @@ cmd_setup() {
       echo "issuer:    ${IDP_NAME} (id ${iid}, already there)"
     fi
   else
-    api POST "/trusted-issuers" "$(jq -nc \
+    local issuer_body
+    issuer_body=$(jq -nc \
       --arg name "${IDP_NAME}" \
-      --arg url "${discovery}" \
+      --arg iss "${OIDC_ISSUER}" \
+      --arg disc "${OIDC_DISCOVERY:-}" \
       --arg aud "${OIDC_AUDIENCE}" \
+      --rawfile ca "${OIDC_CA_FILE:-/dev/null}" \
       --argjson pid "${pid}" \
-      '{name: $name, openid_config_url: $url, offline_validation: false,
-        audience: $aud, project_id: $pid}')" \
-      >/dev/null
+      '{name: $name, issuer: $iss, offline_validation: false,
+        audience: $aud, project_id: $pid}
+       + (if $disc != "" then {openid_config_url: $disc} else {} end)
+       + (if $ca != "" then {ca_bundle: $ca} else {} end)')
+
+    # Harbor fetches the discovery document and the keys itself, from wherever
+    # Harbor runs, so reaching them from here proves nothing. The validate call
+    # runs every check of the create without saving: a firewall, an egress
+    # policy, an untrusted CA or an issuer mismatch fails here with Harbor's
+    # own message rather than later as a token that will not validate.
+    echo "checking Harbor can reach ${OIDC_ISSUER}"
+    local checked derived
+    checked=$(api POST "/trusted-issuers/validate" "${issuer_body}")
+    derived=$(echo "${checked}" | jq -r '.issuer // empty' 2>/dev/null || true)
+    if [ "${derived}" != "${OIDC_ISSUER}" ]; then
+      red "Harbor rejected the issuer"
+      echo "${checked}" >&2
+      exit 1
+    fi
+    green "reachable, issuer ${derived}"
+
+    api POST "/trusted-issuers" "${issuer_body}" >/dev/null
     iid=$(idp_id)
     [ -n "${iid}" ] || { red "creating the trusted issuer failed"; exit 1; }
     green "issuer:    ${IDP_NAME} (id ${iid}, created)"
@@ -235,7 +254,7 @@ cmd_setup() {
 
 cmd_status() {
   echo "=== trusted issuers ==="
-  api GET "/trusted-issuers?page_size=100" | jq '[.[]? | {id, name, issuer, audience, project_id}]'
+  api GET "/trusted-issuers?$(project_query)" | jq '[.[]? | {id, name, issuer, audience, project_id}]'
   local iid
   iid=$(idp_id)
   if [ -n "${iid}" ]; then
@@ -243,7 +262,7 @@ cmd_status() {
     api GET "/trusted-issuers/${iid}/claims" | jq '[.[]? | {claim_path, value, robot_id}]'
   fi
   echo "=== robots ==="
-  api GET "/robots?page_size=100" | jq '[.[]? | {id, name, level, trusted_issuer_id, disable}]'
+  api GET "/robots?$(project_query)" | jq '[.[]? | {id, name, level, trusted_issuer_id, disable}]'
 }
 
 # Order matters: the robot references the issuer, so it goes first.
