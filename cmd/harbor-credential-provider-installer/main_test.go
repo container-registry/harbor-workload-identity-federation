@@ -1258,9 +1258,6 @@ func TestInstallRemovesTheLegacyBinaryAfterKubeletRestarts(t *testing.T) {
 	}
 }
 
-// k3d writes exactly what k3s writes. What differs is the restart: a k3d node
-// is a container running k3s as PID 1, so the profile must not try one unless
-// asked to.
 func TestK3dProfileDefaultsToNoKubeletRestart(t *testing.T) {
 	tests := []struct {
 		profile string
@@ -1305,10 +1302,7 @@ func TestK3dProfileDefaultsToNoKubeletRestart(t *testing.T) {
 	}
 }
 
-// The default k3d install from issue #32: files written, no restart tried,
-// and the marker still names this install so the readiness probe passes.
-// The pod coming back after the user restarts the node must not try one
-// either, or it would fail on the missing systemctl after all.
+// Issue #32. The rerun after the user restarts the node must not try a restart either.
 func TestK3dInstallIsReadyWithoutARestart(t *testing.T) {
 	hostRoot := t.TempDir()
 	opts := markerOptions(t, hostRoot, "k3d-install")
@@ -1344,8 +1338,6 @@ func TestK3dInstallIsReadyWithoutARestart(t *testing.T) {
 	}
 }
 
-// Any profile on a node without systemctl: one error that names the next
-// step, and no marker, so the pod stays not Ready.
 func TestRestartOnANodeWithoutSystemctlNamesTheNextStep(t *testing.T) {
 	missing := func(...string) error {
 		return fmt.Errorf("nsenter systemctl daemon-reload: %w", errNoSystemctl)
@@ -1379,8 +1371,7 @@ func TestRestartOnANodeWithoutSystemctlNamesTheNextStep(t *testing.T) {
 			want:     []string{"RESTART_KUBELET=false", "Restart or roll nodes"},
 		},
 		{
-			// Service discovery asks systemd which unit runs, and reads a
-			// missing systemctl as "not running" unless it is checked first.
+			// Guards the probe that runs before rke2 service discovery.
 			name:     "rke2 with no service name",
 			profile:  "rke2",
 			nodeName: "rke2-node-1",
@@ -1416,8 +1407,6 @@ func TestRestartOnANodeWithoutSystemctlNamesTheNextStep(t *testing.T) {
 	}
 }
 
-// Only a missing systemctl parks the pod. A restart that ran and failed may
-// work next time, so it still exits and the DaemonSet retries it.
 func TestParkAfterOnlyForAMissingSystemctl(t *testing.T) {
 	failed := errors.New("systemctl restart kubelet: exit status 1")
 	if parkAfter(options{SleepForever: true}, failed) {
@@ -1431,8 +1420,6 @@ func TestParkAfterOnlyForAMissingSystemctl(t *testing.T) {
 	}
 }
 
-// util-linux nsenter exits 127 when the program it execs is missing, which is
-// what a k3d node reports. Any other status means systemctl ran.
 func TestSystemctlErrorRecognisesNsenterExit127(t *testing.T) {
 	exitWith := func(code int) error {
 		return exec.Command("sh", "-c", fmt.Sprintf("exit %d", code)).Run()

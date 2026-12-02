@@ -94,10 +94,7 @@ type profileDefaults struct {
 	MicroK8sArgsPath     string
 	SKSDropInPath        string
 	PreserveECRProvider  bool
-	// NoInitSystem marks a node that runs its Kubernetes distribution as PID 1
-	// with no service manager behind it, so nothing on the node can restart
-	// kubelet for the installer. Restarts default to off there.
-	NoInitSystem bool
+	NoInitSystem         bool
 }
 
 type credentialProviderConfig struct {
@@ -160,11 +157,9 @@ func main() {
 	}
 }
 
-// parkAfter reports whether the pod should stay up after a failed run instead
-// of exiting. Only for a node with no systemctl: the DaemonSet restarts an
-// exited container, and every rerun would fail the same way, which buries the
-// one message that names the next step under a CrashLoopBackOff. Any other
-// error may be transient, so it still exits and gets retried.
+// Exiting on a missing systemctl would only crash-loop, since every rerun fails
+// the same way, and bury the message naming the next step. Other errors may be
+// transient, so they still exit and the DaemonSet retries.
 func parkAfter(opts options, err error) bool {
 	return opts.SleepForever && errors.Is(err, errNoSystemctl)
 }
@@ -267,10 +262,7 @@ func defaultsForProfile(profile string) (profileDefaults, error) {
 			PreserveECRProvider: true,
 		}, nil
 	case "k3d":
-		// The k3s paths, on a node that is a container running k3s as PID 1.
-		// k3s rereads config.yaml.d only at startup, and a pod cannot restart
-		// the PID 1 of the node it runs on, so the node is restarted from the
-		// machine running k3d instead.
+		// k3s runs as the node container's PID 1, which a pod cannot restart.
 		defaults, err := defaultsForProfile("k3s")
 		defaults.NoInitSystem = true
 		return defaults, err

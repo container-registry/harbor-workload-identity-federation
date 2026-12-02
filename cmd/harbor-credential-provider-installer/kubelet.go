@@ -697,34 +697,27 @@ func setMicroK8sKubeletArgs(content, binDir, configPath string) string {
 	return strings.Join(kept, "\n")
 }
 
-// errNoSystemctl is a node with no systemctl to ask for a restart: a k3d node,
-// or any other container running its distribution as PID 1. No retry changes
-// that, so it is told apart from a restart that failed.
+// errNoSystemctl is kept apart from a failed restart because no retry can fix it.
 var errNoSystemctl = errors.New("systemctl not found on the node")
 
-// nsenterExecNotFound is what util-linux nsenter exits with when the program
-// it was told to run does not exist in the node's mount namespace.
+// util-linux nsenter exits 127 when the program it execs is missing on the node.
 const nsenterExecNotFound = 127
 
-// k3dNodeName is how k3d names a node container, and so the Kubernetes node.
 var k3dNodeName = regexp.MustCompile(`^k3d-(.+)-(?:server|agent)-[0-9]+$`)
 
 func restartKubelet(opts options) error {
 	return restartKubeletWith(opts, systemctl, systemctlQuiet)
 }
 
-// restartKubeletWith takes systemctl as a parameter so a test can stand in for
-// a node that has none. probe is the quiet variant used to check that
-// systemctl exists at all.
+// systemctl and probe are parameters so tests can simulate a node without systemctl.
 func restartKubeletWith(opts options, systemctl, probe func(args ...string) error) error {
 	if !opts.RestartKubelet {
 		fmt.Printf("[WARN] Kubelet restart disabled. %s\n", manualRestartSteps(opts))
 		return nil
 	}
 
-	// Before service discovery: rke2 asks systemd which unit runs, and a
-	// missing systemctl reads there as "no unit running", which would hide the
-	// one error a retry cannot fix behind a role-detection error.
+	// Probe before service discovery: rke2 discovery reads a missing systemctl as
+	// "no unit running" and would hide this error behind a role-detection error.
 	if err := probe("--version"); errors.Is(err, errNoSystemctl) {
 		return restartFailed(opts, err)
 	}
@@ -743,9 +736,6 @@ func restartKubeletWith(opts options, systemctl, probe func(args ...string) erro
 	return restartFailed(opts, systemctl(append([]string{"restart"}, services...)...))
 }
 
-// restartFailed turns a node without systemctl into an error that names the
-// next step. The files are written by then, so the restart is all that is
-// left, and it has to come from outside the node.
 func restartFailed(opts options, err error) error {
 	if !errors.Is(err, errNoSystemctl) {
 		return err
@@ -755,8 +745,6 @@ func restartFailed(opts options, err error) error {
 		"(RESTART_KUBELET=false), then restart the node yourself. %s", err, manualRestartSteps(opts))
 }
 
-// manualRestartSteps says how to get kubelet onto the new configuration when
-// the installer does not restart it.
 func manualRestartSteps(opts options) string {
 	match := k3dNodeName.FindStringSubmatch(opts.NodeName)
 	if opts.Profile != "k3d" && match == nil {
@@ -824,8 +812,6 @@ func nsenterExitedNotFound(err error) bool {
 	return errors.As(err, &exitErr) && exitErr.ExitCode() == nsenterExecNotFound
 }
 
-// systemctlError wraps errNoSystemctl when systemctl never ran at all, the one
-// failure a retry cannot fix.
 func systemctlError(command string, args []string, err error, missing bool) error {
 	if missing {
 		return fmt.Errorf("%s %s: %w (%v)", command, strings.Join(args, " "), errNoSystemctl, err)
