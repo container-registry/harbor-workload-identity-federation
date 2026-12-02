@@ -606,32 +606,37 @@ This section describes how to set up a local k3s/k3d cluster with Kubernetes Ima
 
 In Kubernetes 1.34+, the kubelet can automatically request Service Account tokens with custom audiences for image credential providers. This eliminates the need for static image pull secrets:
 
+<!--
+```SVGBob
+    .-----------.                   .------------------.          .------------------------------.            .--------------.                      .----------.
+    | "kubelet" |                   | "kube-apiserver" |          | "harbor-credential-provider" |            | "containerd" |                      | "Harbor" |
+    '-----+-----'                   '---------+--------'          '---------------+--------------'            '-------+------'                      '-----+----'
+          |                                   |                                   |                                   |                                   |
+          | "1  TokenRequest: pod SA, aud=<registry>"                             |                                   |                                   |
+          +---------------------------------–>|                                   |                                   |                                   |
+          | "2  bound SA token, short-lived"  |                                   |                                   |                                   |
+          |<-- - - - - - - - - - - - - - - - -+                                   |                                   |                                   |
+          |                                   |                                   |                                   |                                   |
+          | "3  stdin: image + SA token"      |                                   |                                   |                                   |
+          +---------------------------------------------------------------------–>|                                   |                                   |
+          | "4  stdout: username jwt, password SA token"                          |                                   |                                   |
+          |<-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -+                                   |                                   |
+          |                                   |                                   |                                   |                                   |
+          | "5  CRI PullImage + credentials"  |                                   |                                   |                                   |
+          +---------------------------------------------------------------------------------------------------------–>|                                   |
+          |                                   |                                   |                                   | "6  /v2/ Basic jwt:<SA token>"    |
+          |                                   |                                   |                                   +---------------------------------–>|
+          |                                   |                                   |                                   | "7  Trusted Issuer by iss+aud"    |
+          |                                   |                                   |                                   |    "signature checked via JWKS"   |
+          |                                   |                                   |                                   |    "claims (sub, ...) -> robot"   |
+          |                                   |                                   |                                   |                                   |
+          |                                   |                                   |                                   | "8  manifest + layers"            |
+          |                                   |                                   |                                   |<-- - - - - - - - - - - - - - - - -+
+          |                                   |                                   |                                   |                                   |
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                              k3d Cluster                                     │
-│  ┌─────────────────┐    ┌──────────────────┐    ┌───────────────────────┐   │
-│  │   Pod (httpd)   │    │     Kubelet      │    │  Credential Provider  │   │
-│  │                 │───>│                  │───>│  Plugin               │   │
-│  │ Uses SA: default│    │ Requests SA token│    │ Returns Basic Auth    │   │
-│  └─────────────────┘    │ with audience    │    │ (jwt:<SA token>)      │   │
-│                         └──────────────────┘    └───────────────────────┘   │
-│                                  │                                           │
-│                                  v                                           │
-│                         ┌──────────────────┐                                │
-│                         │    containerd    │                                │
-│                         │ (pulls image)    │                                │
-│                         └────────┬─────────┘                                │
-└──────────────────────────────────┼──────────────────────────────────────────┘
-                                   │ Basic Auth: jwt:<k8s-sa-token>
-                                   v
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                         Harbor Registry                                      │
-│  ┌──────────────────┐    ┌─────────────────────────────────────────────┐   │
-│  │ robotjwt         │───>│ Validates K8s JWT signature via JWKS        │   │
-│  │ middleware       │    │ Maps claims to robot account permissions    │   │
-│  └──────────────────┘    └─────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
+Edit the diagram here, then run `task svgbob` to regenerate the image link below.
+-->
+![Kubernetes credential provider image pull sequence](https://kroki.io/svgbob/svg/eNrlVsuO0zAU3c9XHHkTUOqMGJ6qSiVgQ2GDZpBYO8mlNU3j4mtnVIkF_8Af8iW4mVcfgXYxqjviWoqs3BPn5Nwc-wJAJu8iw3as5rdhHVn5twWzf-Q6UdnJ8sYPiKnPqSInwnw7rvNSzTWTbciuwUJ2omxurCwslVQ7rSo5t6bR5QayxRamdkrXZMvul12h3rcrBkRLMGnJpu016Xgguf2g9GaSdGU3MHJ7wWQdk3QTXOGTnKzy3h0HxaxxE0-Az2ZK9Tl998Suj7kpcfGmB-XL1wNLY83OLobi4NxSuSt-__w1jKjcGZAbXy_VgltK2ANPjHWy0g2F_zheVQdSYsdIo-l21G54CrArdd2HnqkxIb0trojLbbcb9ol7dcy6cs9a5YwPO4gP50GtZoRvl66HuWK-NLbcVPKY3LDPSP8_NzwH3p2P8MlX1ejaDnenOYuH7oZ7dUy0qooXwGlzdoq3inWx9Fx_cGO1q2M7Frc9T_B4yr0MvY_17KjEiNmTRb6AZk5D7yOie1WwHtfKeUsoJlRMA8tGK3z48vFCROdWVErPGI_Y5z1kWfYYcghrcuPEg9rjDvq_vQJmqtZfQ58dttJKLciyOApu-3SMx1zTPy9Of0k=)
 
 ### Prerequisites
 
