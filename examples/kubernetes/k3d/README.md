@@ -66,7 +66,13 @@ A fresh k3d node has no other file in `config.yaml.d` that sets `kube-apiserver-
 
 The `docker restart` above can move the node to a new IP; under rootless podman, every `docker restart` does. Harbor stores the `jwks_uri` from the discovery document when it creates the issuer, and on k3d that URL carries the node's IP, for example `https://10.89.1.6:6443/openid/v1/jwks` on a podman network. Once the cached keys expire, an hour by default, Harbor cannot reach the old address. It logs `JWKS fetch failed, using DB cache` and keeps accepting tokens with the keys it already has, so nothing breaks until the cluster's signing key changes, as it does when the cluster is recreated.
 
-The `jwks_uri` cannot be edited (`400 cannot modify jwks_uri after creation`). When the keys do change, record the robots and claim rules, delete the robots and then the issuer, and create all of them again, as described in [Upgrading Harbor to 2.15.12](../../../deploy/helm/harbor-credential-provider/README.md#upgrading-harbor-to-21512), or switch to inline JWKS, which has no URL to go stale. The egress allowlist has the same problem: on Harbor 2.15, or under `public_only`, allowlist the node network's CIDR, for example `10.89.1.0/24`, not the node's `/32`.
+The `jwks_uri` cannot be edited (`400 cannot modify jwks_uri after creation`). When the keys do change, record the robots and claim rules, delete the robots and then the issuer, and create all of them again, as described in [Upgrading Harbor to 2.15.12](../../../deploy/helm/harbor-credential-provider/README.md#upgrading-harbor-to-21512), or switch to inline JWKS, which has no URL to go stale. The egress allowlist has the same problem. On Harbor 2.15, or under `public_only`, list the issuer host and the network the JWKS host sits on, not that host's `/32`. The discovery document names the JWKS host:
+
+```bash
+kubectl get --raw /.well-known/openid-configuration | jq -r .jwks_uri
+```
+
+Use the CIDR of your own node network in place of `10.89.1.0/24`, the podman network in the example above.
 
 ### Only The Discovery Endpoints
 
