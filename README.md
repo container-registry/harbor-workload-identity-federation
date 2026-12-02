@@ -325,31 +325,33 @@ jobs:
     permissions:
       id-token: write   # Required for OIDC JWT
       contents: read
+    env:
+      REGISTRY: <your-registry-domain>
+      AUDIENCE: <your-registry-domain>
+      IMAGE: <your-registry-domain>/<your-project>/<your-image>:${{ github.sha }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Get OIDC token
-        id: oidc
-        run: |
-          echo "Requesting OIDC token"
-          RESPONSE=$(curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-          "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=<your-registry-domain>")
-
-          TOKEN=$(echo "$RESPONSE" | jq -r '.value')
-          echo "TOKEN=$TOKEN" >> $GITHUB_ENV
-
+      # A GitHub token expires 5 minutes after it is minted, so the token is
+      # minted right before each login, after the build.
       - name: Build and Push Image
         run: |
-          echo $TOKEN | docker login -u not-relevant --password-stdin <your-registry-domain>
-          docker build -t <your-registry-domain>/library/image:${{ github.sha }} .
-          docker push <your-registry-domain>/library/image:${{ github.sha }}
+          docker build -t "$IMAGE" .
+          TOKEN=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$AUDIENCE" | jq -er '.value')
+          echo "::add-mask::$TOKEN"
+          echo "$TOKEN" | docker login -u not-relevant --password-stdin "$REGISTRY"
+          docker push "$IMAGE"
 
       - name: Pull Image from Registry
         run: |
-          echo $TOKEN | docker login -u not-relevant --password-stdin <your-registry-domain>
-          docker pull <your-registry-domain>/library/hello-world:latest
+          TOKEN=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$AUDIENCE" | jq -er '.value')
+          echo "::add-mask::$TOKEN"
+          echo "$TOKEN" | docker login -u not-relevant --password-stdin "$REGISTRY"
+          docker pull "$IMAGE"
 ```
 
 See full example workflow: [`examples/github-actions/example_1.yml`](examples/github-actions/example_1.yml)
@@ -362,7 +364,9 @@ See full example workflow: [`examples/github-actions/example_1.yml`](examples/gi
 
 3. **Username**: The username for `docker login` is not used for authentication (can be any value like `not-relevant`). Authentication is based solely on the JWT token.
 
-4. **Token Claims**: GitHub Actions OIDC tokens include claims such as:
+4. **Token lifetime**: A GitHub token expires 5 minutes after it is minted, and Harbor accepts it for at most one more minute. `docker push` and `docker pull` send the token stored by `docker login` to Harbor when they start, so mint the token and log in right before them, after any long build. A token minted in the first step and passed on through `GITHUB_ENV` is refused once those six minutes have passed.
+
+5. **Token Claims**: GitHub Actions OIDC tokens include claims such as:
    - `iss`: Issuer (always `https://token.actions.githubusercontent.com`)
    - `aud`: Audience (your registry domain)
    - `sub`: Subject (e.g., `repo:owner/repo:ref:refs/heads/main`)
@@ -379,6 +383,9 @@ To inspect the JWT token contents during workflow execution:
 ```yaml
 - name: Debug JWT Token
   run: |
+    TOKEN=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+      "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$AUDIENCE" | jq -er '.value')
+    echo "::add-mask::$TOKEN"
     # JWT segments are unpadded base64url; base64 -d wants padded standard base64.
     jwt_part() {
       p=$(echo "$TOKEN" | cut -d'.' -f"$1" | tr '_-' '/+')
