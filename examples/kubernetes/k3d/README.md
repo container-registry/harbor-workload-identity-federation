@@ -44,13 +44,23 @@ kubectl get pod httpd -w
 
 ## Harbor Has To Reach the Issuer
 
-A k3d cluster on your machine is not reachable from a hosted Harbor, so online validation will not work. Configure the Trusted Issuer with inline JWKS instead. A Harbor on the same machine or in the cluster can validate online with the cluster CA as `ca_bundle`; see [Harbor Setup](../README.md#harbor-setup).
+A k3d cluster on your machine is not reachable from a hosted Harbor, so online validation will not work. Configure the Trusted Issuer with inline JWKS instead:
 
 ```bash
 kubectl get --raw "$(kubectl get --raw /.well-known/openid-configuration | jq -r .jwks_uri)"
 ```
 
 Paste that into the Trusted Issuer. The [Talos example](../../talos/) walks through the same offline setup in more detail.
+
+A Harbor on the same machine or in the cluster can validate online with the cluster CA as `ca_bundle`; see [Harbor Setup](../README.md#harbor-setup). k3s turns anonymous auth off, and validate answers `failed to fetch OpenID discovery document` until it is back on; the [k3s page](../k3s/README.md#online-validation) explains why.
+
+The node is a container, so write the k3s drop-in inside the server container and restart the container:
+
+```bash
+docker exec k3d-credential-provider-test-server-0 sh -c \
+  'mkdir -p /etc/rancher/k3s/config.yaml.d && printf "kube-apiserver-arg:\n  - anonymous-auth=true\n" > /etc/rancher/k3s/config.yaml.d/50-anonymous-auth.yaml'
+docker restart k3d-credential-provider-test-server-0
+```
 
 ## Cleanup
 
