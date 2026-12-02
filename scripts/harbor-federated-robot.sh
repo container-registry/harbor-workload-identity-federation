@@ -65,11 +65,6 @@ require_env() {
 
 require_env HARBOR_URL HARBOR_USER HARBOR_PASS HARBOR_PROJECT
 
-if [ -n "${OIDC_CA_FILE:-}" ] && ! { [ -f "${OIDC_CA_FILE}" ] && [ -r "${OIDC_CA_FILE}" ] && [ -s "${OIDC_CA_FILE}" ]; }; then
-  red "OIDC_CA_FILE ${OIDC_CA_FILE} is not a readable, non-empty file"
-  exit 1
-fi
-
 HARBOR_HOST="${HARBOR_URL#*://}"
 HARBOR_HOST="${HARBOR_HOST%%/*}"
 API="${HARBOR_URL%/}/api/v2.0"
@@ -132,6 +127,10 @@ robot_id() {
 
 cmd_setup() {
   require_env OIDC_ISSUER SUBJECT
+  if [ -n "${OIDC_CA_FILE:-}" ] && ! { [ -f "${OIDC_CA_FILE}" ] && [ -r "${OIDC_CA_FILE}" ] && [ -s "${OIDC_CA_FILE}" ]; }; then
+    red "OIDC_CA_FILE ${OIDC_CA_FILE} is not a readable, non-empty file"
+    exit 1
+  fi
 
   local pid="${PROJECT_ID}"
   echo "project:   ${HARBOR_PROJECT} (id ${pid})"
