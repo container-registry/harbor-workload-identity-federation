@@ -87,7 +87,7 @@ TI=$(jq -n --argjson k "$JWKS" --arg iss "$ISS" --arg a "$AUD" --arg n my-cluste
   | curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d @- | jq -r '.id // empty')
 ```
 
-If the issuer is publicly reachable, as on EKS, GKE and AKS, let Harbor validate online instead. Give it the issuer URL and no keys. `ISS` is the issuer URL from the command above, and it has to stay exactly that: Harbor fetches `$ISS/.well-known/openid-configuration` and refuses the issuer unless the document's `issuer` is the same string, so a trailing slash makes it a different issuer. Harbor reads the keys and the supported claims from the discovery document, and fetches the keys again when a token carries a key ID it has not seen.
+If the issuer is publicly reachable, as on EKS, GKE and AKS, let Harbor validate online instead. Give it the issuer URL and no keys. `ISS` is the issuer URL from the command above, and it has to stay exactly that: Harbor fetches the discovery document under the issuer (`/.well-known/openid-configuration`) and refuses the issuer unless the document's `issuer` is the same string, so a trailing slash makes it a different issuer. Harbor reads the keys and the supported claims from the discovery document.
 
 Check it first. `validate` runs every check of the create and saves nothing, so a firewall, an untrusted certificate or an issuer mismatch shows up here with Harbor's own message:
 
@@ -99,7 +99,7 @@ curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers/validate" -d "$TI
 TI=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d "$TI_BODY" | jq -r '.id // empty')
 ```
 
-A Harbor that answers `openid_config_url is required for online validation` predates configuring an issuer by URL alone. Add `openid_config_url:($iss+"/.well-known/openid-configuration")` to the body there.
+A Harbor that answers `openid_config_url is required for online validation` predates configuring an issuer by URL alone. Add `openid_config_url:(($iss|sub("/$";""))+"/.well-known/openid-configuration")` to the body there.
 
 **3. Create the federated robot account.** It points at the issuer with `trusted_issuer_id` and carries the permissions. This one can pull from the `wif` project:
 
