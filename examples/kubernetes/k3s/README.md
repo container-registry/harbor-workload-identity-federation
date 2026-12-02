@@ -57,6 +57,8 @@ A later file replaces a key set by an earlier one. If `config.yaml` or another d
 
 Anonymous requests then reach RBAC and get whatever `system:unauthenticated` or `system:anonymous` is bound to: the discovery document and keys through that binding, and the health and version endpoints Kubernetes grants by default. A CIS benchmark check for `--anonymous-auth=false` fails after this change.
 
+Rootless k3s (`k3s server --rootless`) runs with the same flag and gives the same `401`. The fix is the same drop-in, in the `.d` directory next to the config file the unit starts k3s with (`--config` or `K3S_CONFIG_FILE`), followed by `systemctl --user restart k3s-rootless`.
+
 ## Audience
 
 The node has to be allowed to ask for a token with your Harbor audience. That permission is the node audience RBAC, which the chart creates by default, or apply it by hand from [`../rbac-audience.yaml`](../rbac-audience.yaml).
