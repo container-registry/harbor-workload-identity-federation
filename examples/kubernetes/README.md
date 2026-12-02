@@ -114,6 +114,8 @@ TI=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d "$TI_BOD
     --clusterrole=system:service-account-issuer-discovery --group=system:unauthenticated
   ```
 
+  k3s turns anonymous auth off by default, and k3d inherits that. Validate then answers `failed to fetch OpenID discovery document` with the binding in place, and harbor-core logs `unexpected status 401`. The [k3s page](k3s/README.md#online-validation) shows how to turn it back on.
+
 - Harbor's egress policy lets harbor-core reach those addresses. Trusted issuer fetches follow `HARBOR_TRUSTED_ISSUER_EGRESS_POLICY` and `HARBOR_TRUSTED_ISSUER_EGRESS_ALLOWLIST`, and fall back to the webhook egress settings when those are unset. The Harbor 2.16 chart sets the webhook policy to `block_restricted`, which allows private networks. With the 2.15 chart defaults, or under `public_only`, Harbor answers `the URL's host is not allowed by the trusted issuer egress policy` until the issuer and JWKS hosts are allowlisted, as host names or CIDRs separated by commas, through `core.extraEnv`:
 
   ```yaml

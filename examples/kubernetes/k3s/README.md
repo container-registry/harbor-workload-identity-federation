@@ -40,6 +40,23 @@ mirrors:
 
 A Harbor on TLS needs no such file.
 
+### Online Validation
+
+k3s starts kube-apiserver with `--anonymous-auth=false`. Harbor reads the issuer's discovery document and keys without credentials, so the API server answers `401` even with the `oidc-discovery-anonymous` binding from [Harbor Setup](../README.md#harbor-setup) in place, and validate answers `failed to fetch OpenID discovery document`. The offline JWKS variant needs none of this. For online validation, turn anonymous auth back on, on every server node, one node at a time:
+
+```bash
+sudo mkdir -p /etc/rancher/k3s/config.yaml.d
+sudo tee /etc/rancher/k3s/config.yaml.d/50-anonymous-auth.yaml <<'EOF'
+kube-apiserver-arg:
+  - anonymous-auth=true
+EOF
+sudo systemctl restart k3s
+```
+
+A later file replaces a key set by an earlier one. If `config.yaml` or another drop-in also sets `kube-apiserver-arg`, write the key as `kube-apiserver-arg+` in each, so k3s adds to the list instead of replacing it.
+
+Anonymous requests then reach RBAC and get whatever `system:unauthenticated` or `system:anonymous` is bound to: the discovery document and keys through that binding, and the health and version endpoints Kubernetes grants by default. A CIS benchmark check for `--anonymous-auth=false` fails after this change.
+
 ## Audience
 
 The node has to be allowed to ask for a token with your Harbor audience. That permission is the node audience RBAC, which the chart creates by default, or apply it by hand from [`../rbac-audience.yaml`](../rbac-audience.yaml).
