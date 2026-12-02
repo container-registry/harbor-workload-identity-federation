@@ -200,12 +200,14 @@ GKE Autopilot is not supported because it does not allow the privileged host acc
 
 You can also install the binary manually on each node.
 
-Download the binary from [GitHub Releases](https://github.com/container-registry/harbor-workload-identity-federation/releases) and place it on each node.
+Download the binary from [GitHub Releases](https://github.com/container-registry/harbor-workload-identity-federation/releases) and place it on each node. Binaries are on the `vX.Y.Z` releases. The chart has its own `chart-vX.Y.Z` releases with no binaries, and GitHub can mark one of those as the latest release, so the URL has to name a version.
 
 ```bash
 # Download the binary (choose your architecture)
-curl -Lo harbor-credential-provider \
-  https://github.com/container-registry/harbor-workload-identity-federation/releases/latest/download/harbor-credential-provider-linux-amd64
+VERSION=v0.3.0
+ARCH=amd64   # or arm64
+curl -fLo harbor-credential-provider \
+  "https://github.com/container-registry/harbor-workload-identity-federation/releases/download/$VERSION/harbor-credential-provider-linux-$ARCH"
 
 chmod +x harbor-credential-provider
 
