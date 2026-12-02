@@ -133,7 +133,7 @@ curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers/validate" -d "$TI
   | jq '{issuer, supported_algorithms, errors}'
 ```
 
-The same fallback applies: a Harbor that asks for `openid_config_url` needs the discovery URL in the body too. Create the issuer once `errors` is `null`:
+On Harbor releases older than 2.15.16 and 2.16.1, add `openid_config_url` to the body as above. Create the issuer once `errors` is `null`:
 
 ```bash
 TI=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d "$TI_BODY" | jq -r '.id // empty')
