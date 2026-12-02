@@ -81,7 +81,7 @@ permissions:
 "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$AUDIENCE"
 ```
 
-The workflow builds the `Dockerfile` at the root of your repository.
+The workflow builds the `Dockerfile` at the root of your repository. The build runs before the login, so its base images have to be pullable without Harbor credentials. If the `Dockerfile` pulls a base image from a private Harbor project, mint a token and log in before the build as well.
 
 ## Notes
 
