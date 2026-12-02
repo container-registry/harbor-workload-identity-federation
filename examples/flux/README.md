@@ -68,11 +68,13 @@ A=(-u 'admin:<password>' -H "Content-Type: application/json")
 Feature gate, once per Harbor. The robots below are system-level, so the project-level gate (`enable_project_federated_robot_accounts`) is not needed:
 
 ```bash
-curl -s "${A[@]}" -X PUT "https://$H/api/v2.0/configurations" \
-  -d '{"enable_commercial_federated_robot_accounts":true}'
+curl -s "${A[@]}" -X PUT "https://$H/api/v2.0/features/enable_commercial_federated_robot_accounts" \
+  -d '{"enabled":true}'
 ```
 
-Trusted Issuer, offline variant, for a cluster Harbor cannot reach. The audience field has to equal the audience Flux and kubelet ask for, which is the registry host:
+On Harbor 2.15 the gate is `PUT /api/v2.0/configurations` with `{"enable_commercial_federated_robot_accounts":true}`.
+
+Trusted Issuer, offline variant, for a cluster Harbor cannot reach. A Harbor that can reach the API server can validate online with the cluster CA as `ca_bundle`; see [Harbor Setup](../kubernetes/README.md#harbor-setup). The audience field has to equal the audience Flux and kubelet ask for, which is the registry host:
 
 ```bash
 ISS=$(kubectl get --raw /.well-known/openid-configuration | jq -r .issuer)
