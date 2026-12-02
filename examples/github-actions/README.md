@@ -46,7 +46,7 @@ curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers/$TI/claims" \
   -d '{"rules":[{"claim_path":"repository","value":"<owner>/<repo>","robot_id":'$RB'}]}'
 ```
 
-Harbor reads the discovery document from `https://token.actions.githubusercontent.com/.well-known/openid-configuration` and refuses the issuer unless the document's `issuer` equals the one you gave, character for character. `https://token.actions.githubusercontent.com/` with a trailing slash is a different issuer and matches no token. If Harbor answers `openid_config_url is required for online validation`, it predates configuring an issuer by URL alone: add `openid_config_url:"https://token.actions.githubusercontent.com/.well-known/openid-configuration"` to the body.
+Harbor reads the discovery document from `https://token.actions.githubusercontent.com/.well-known/openid-configuration` and refuses the issuer unless the document's `issuer` equals the one you gave, character for character. `https://token.actions.githubusercontent.com/` with a trailing slash is a different issuer and matches no token. Harbor releases older than 2.15.16 and 2.16.1 answer `openid_config_url is required for online validation`; there, add `openid_config_url:"https://token.actions.githubusercontent.com/.well-known/openid-configuration"` to the body.
 
 `iss` and `aud` are not claim rules. Both belong to the issuer, and Harbor rejects them as claim paths. A Trusted Issuer created before Harbor 2.15.12 may have no audience after the upgrade; see [Upgrading Harbor to 2.15.12](../../deploy/helm/harbor-credential-provider/README.md#upgrading-harbor-to-21512). `repository` has to be in the issuer's `claims_supported`, and the match is exact. Add a `push` access entry next to `pull` if the job pushes images.
 
