@@ -62,6 +62,8 @@ docker exec k3d-credential-provider-test-server-0 sh -c \
 docker restart k3d-credential-provider-test-server-0
 ```
 
+A fresh k3d node has no other file in `config.yaml.d` that sets `kube-apiserver-arg`. If you added one, write the key as `kube-apiserver-arg+`, as the [k3s page](../k3s/README.md#online-validation) explains, so neither file drops the other's flags.
+
 ## Cleanup
 
 The cluster is disposable, so deleting it is the removal. The nodes were containers, so nothing is left behind:
