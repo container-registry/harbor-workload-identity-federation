@@ -339,16 +339,18 @@ jobs:
       - name: Build and Push Image
         run: |
           docker build -t "$IMAGE" .
-          TOKEN=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$AUDIENCE" | jq -er '.value')
+          TOKEN=$(curl -sSfG --data-urlencode "audience=$AUDIENCE" \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value')
           echo "::add-mask::$TOKEN"
           echo "$TOKEN" | docker login -u not-relevant --password-stdin "$REGISTRY"
           docker push "$IMAGE"
 
       - name: Pull Image from Registry
         run: |
-          TOKEN=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$AUDIENCE" | jq -er '.value')
+          TOKEN=$(curl -sSfG --data-urlencode "audience=$AUDIENCE" \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value')
           echo "::add-mask::$TOKEN"
           echo "$TOKEN" | docker login -u not-relevant --password-stdin "$REGISTRY"
           docker pull "$IMAGE"
@@ -383,8 +385,9 @@ To inspect the JWT token contents during workflow execution:
 ```yaml
 - name: Debug JWT Token
   run: |
-    TOKEN=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-      "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$AUDIENCE" | jq -er '.value')
+    TOKEN=$(curl -sSfG --data-urlencode "audience=$AUDIENCE" \
+      -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+      "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value')
     echo "::add-mask::$TOKEN"
     # JWT segments are unpadded base64url; base64 -d wants padded standard base64.
     jwt_part() {
