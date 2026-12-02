@@ -32,9 +32,7 @@
 #   OIDC_ISSUER       the cluster's issuer URL, exactly as the token's iss
 #                     claim has it, trailing slash included
 #   OIDC_DISCOVERY    optional; the discovery document URL, only when it is not
-#                     at ${OIDC_ISSUER}/.well-known/openid-configuration, or
-#                     when Harbor answers "openid_config_url is required for
-#                     online validation"
+#                     at ${OIDC_ISSUER}/.well-known/openid-configuration
 #   OIDC_CA_FILE      optional; PEM file with the CA certificates of the
 #                     issuer's HTTPS endpoints, for an issuer signed by a
 #                     private CA. Harbor trusts only these for this issuer.
