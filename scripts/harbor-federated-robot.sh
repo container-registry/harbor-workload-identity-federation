@@ -32,8 +32,9 @@
 #   OIDC_ISSUER       the cluster's issuer URL, exactly as the token's iss
 #                     claim has it, trailing slash included
 #   OIDC_DISCOVERY    optional; the discovery document URL, only when it is not
-#                     at ${OIDC_ISSUER}/.well-known/openid-configuration or the
-#                     Harbor release requires it
+#                     at ${OIDC_ISSUER}/.well-known/openid-configuration, or
+#                     when Harbor answers "openid_config_url is required for
+#                     online validation"
 #   OIDC_CA_FILE      optional; PEM file with the CA certificates of the
 #                     issuer's HTTPS endpoints, for an issuer signed by a
 #                     private CA. Harbor trusts only these for this issuer.
@@ -64,8 +65,8 @@ require_env() {
 
 require_env HARBOR_URL HARBOR_USER HARBOR_PASS HARBOR_PROJECT
 
-if [ -n "${OIDC_CA_FILE:-}" ] && [ ! -r "${OIDC_CA_FILE}" ]; then
-  red "OIDC_CA_FILE ${OIDC_CA_FILE} is not readable"
+if [ -n "${OIDC_CA_FILE:-}" ] && ! { [ -f "${OIDC_CA_FILE}" ] && [ -r "${OIDC_CA_FILE}" ] && [ -s "${OIDC_CA_FILE}" ]; }; then
+  red "OIDC_CA_FILE ${OIDC_CA_FILE} is not a readable, non-empty file"
   exit 1
 fi
 
@@ -104,10 +105,17 @@ project_id() {
     | head -1
 }
 
+# Every command works inside the project, so resolve it once and stop early
+# when it does not exist.
+require_project() {
+  PROJECT_ID=$(project_id)
+  [ -n "${PROJECT_ID}" ] || { red "project ${HARBOR_PROJECT} not found"; exit 1; }
+}
+
 # Without a query Harbor lists only system-level issuers and robots, and both
 # of these belong to the project.
 project_query() {
-  echo "q=Level%3Dproject,ProjectID%3D$(project_id)&page_size=100"
+  echo "q=Level%3Dproject,ProjectID%3D${PROJECT_ID}&page_size=100"
 }
 
 idp_id() {
@@ -125,9 +133,7 @@ robot_id() {
 cmd_setup() {
   require_env OIDC_ISSUER SUBJECT
 
-  local pid
-  pid=$(project_id)
-  [ -n "${pid}" ] || { red "project ${HARBOR_PROJECT} not found"; exit 1; }
+  local pid="${PROJECT_ID}"
   echo "project:   ${HARBOR_PROJECT} (id ${pid})"
 
   local iid
@@ -200,9 +206,10 @@ cmd_setup() {
     fi
     green "reachable, issuer ${derived}"
 
-    api POST "/trusted-issuers" "${issuer_body}" >/dev/null
-    iid=$(idp_id)
-    [ -n "${iid}" ] || { red "creating the trusted issuer failed"; exit 1; }
+    local created
+    created=$(api POST "/trusted-issuers" "${issuer_body}")
+    iid=$(echo "${created}" | jq -r '.id // empty' 2>/dev/null || true)
+    [ -n "${iid}" ] || { red "creating the trusted issuer failed"; echo "${created}" >&2; exit 1; }
     green "issuer:    ${IDP_NAME} (id ${iid}, created)"
   fi
 
@@ -283,8 +290,8 @@ cmd_teardown() {
 }
 
 case "${1:-}" in
-  setup)    cmd_setup ;;
-  status)   cmd_status ;;
-  teardown) cmd_teardown ;;
+  setup)    require_project; cmd_setup ;;
+  status)   require_project; cmd_status ;;
+  teardown) require_project; cmd_teardown ;;
   *) sed -n '2,/^set -euo/p' "$0" | sed 's/^# \{0,1\}//;$d' >&2; exit 1 ;;
 esac
