@@ -115,7 +115,7 @@ With the default `kubelet.restart=true` the installer pod crashloops. It calls `
 
 The installer's files also end up in the wrong place. Rootless k3s runs in its own namespaces, where `/etc` and `/var/lib` are in-memory copies of the host's. The installer writes its drop-in, binary and config into those copies. k3s does not read the drop-in from there, and a k3s restart throws the binary and config away.
 
-Set the node up by hand instead, without the chart. Apply the node audience RBAC from [`../rbac-audience.yaml`](../rbac-audience.yaml), with your Harbor audience in place of `harbor.example.com`. Keep the binary and the [`CredentialProviderConfig`](../k8s_credential_provider_config.yaml) under your home directory, where they survive restarts:
+Set the node up by hand instead, without the chart. Apply the node audience RBAC from [`../rbac-audience.yaml`](../rbac-audience.yaml), with your Harbor audience, the value of the Trusted Issuer's `audience` field, in place of `harbor.example.com`. Keep the binary and the [`CredentialProviderConfig`](../k8s_credential_provider_config.yaml) under your home directory, where they survive restarts:
 
 ```bash
 mkdir -p ~/.config/harbor-credential-provider/bin
@@ -124,8 +124,8 @@ curl -fLo ~/.config/harbor-credential-provider/bin/harbor-credential-provider \
   "https://github.com/container-registry/harbor-workload-identity-federation/releases/download/$VERSION/harbor-credential-provider-linux-amd64"
 chmod +x ~/.config/harbor-credential-provider/bin/harbor-credential-provider
 # Copy ../k8s_credential_provider_config.yaml to
-# ~/.config/harbor-credential-provider/config.yaml, then replace harbor.example.com
-# in matchImages and serviceAccountTokenAudience with your Harbor.
+# ~/.config/harbor-credential-provider/config.yaml. Set matchImages to your
+# Harbor host and serviceAccountTokenAudience to the same audience as the RBAC.
 ```
 
 Give k3s a config file you own, so it reads the `.d` directory next to it:
@@ -150,6 +150,17 @@ The binary above is the x86-64 build; arm64 nodes take `harbor-credential-provid
 ```bash
 journalctl --user -u k3s-rootless | grep -i credential-provider
 ```
+
+To remove it, take the drop-in out and restart k3s before deleting the binary, for the reason given under [Uninstall](#uninstall):
+
+```bash
+rm -f ~/.config/k3s/config.yaml.d/99-harbor-credential-provider.yaml
+systemctl --user restart k3s-rootless
+rm -rf ~/.config/harbor-credential-provider
+kubectl delete clusterrolebinding,clusterrole node-harbor-audience-token
+```
+
+Leave the `K3S_CONFIG_FILE` override in place while other drop-ins, such as the anonymous-auth one, still use that directory.
 
 ## Uninstall
 
