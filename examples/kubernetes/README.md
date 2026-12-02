@@ -131,10 +131,13 @@ TI_BODY=$(jq -n --arg iss "$ISS" --arg a "$AUD" --arg n my-cluster --rawfile ca 
   '{name:$n,issuer:$iss,audience:$a,ca_bundle:$ca}')
 curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers/validate" -d "$TI_BODY" \
   | jq '{issuer, supported_algorithms, errors}'
-TI=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d "$TI_BODY" | jq -r '.id // empty')
 ```
 
-The same fallback applies: a Harbor that asks for `openid_config_url` needs the discovery URL in the body too.
+The same fallback applies: a Harbor that asks for `openid_config_url` needs the discovery URL in the body too. Create the issuer once `errors` is `null`:
+
+```bash
+TI=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d "$TI_BODY" | jq -r '.id // empty')
+```
 
 **3. Create the federated robot account.** It points at the issuer with `trusted_issuer_id` and carries the permissions. This one can pull from the `wif` project:
 
