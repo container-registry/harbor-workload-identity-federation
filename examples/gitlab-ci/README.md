@@ -32,7 +32,11 @@ TI_BODY=$(jq -n --arg a "$AUD" --arg n gitlab-ci \
 # what it would save or why it refuses. Nothing is stored.
 curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers/validate" -d "$TI_BODY" \
   | jq '{issuer, supported_algorithms, claims_supported, errors}'
+```
 
+Go on only when `errors` is `null`. Then create the issuer, the robot and the claim rule:
+
+```bash
 TI=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d "$TI_BODY" | jq -r '.id // empty')
 
 RB=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/robots" \
