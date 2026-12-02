@@ -298,15 +298,15 @@ This example demonstrates how to authenticate to Harbor from a GitHub Actions wo
 ### Prerequisites
 
 1. **Harbor Setup**: Create a Trusted Issuer in Harbor (`POST /api/v2.0/trusted-issuers`):
-   - OpenID Configuration URL: `https://token.actions.githubusercontent.com/.well-known/openid-configuration` (`openid_config_url`)
+   - Issuer: `https://token.actions.githubusercontent.com` (`issuer`), exactly as the token's `iss` claim has it, with no trailing slash
    - Audience: `<your-registry-domain>` (e.g., `macfly4200.8gears.ch`), required
-   - Issuer and JWKS URI: Harbor reads both from the discovery document
+   - JWKS URI: Harbor reads it from the discovery document at `https://token.actions.githubusercontent.com/.well-known/openid-configuration`. `POST /api/v2.0/trusted-issuers/validate` runs the same checks without saving anything.
 
    The screenshot below predates Harbor 2.15, so its labels may differ from the current form.
 
    ![Harbor Trusted Issuer Setup](images/harbor-federated-idp-setup.png)
 
-2. **Robot Account**: Turn on the federated robot account feature gate once (admin), then create a federated robot account tied to the Trusted Issuer, with a claim rule matching your GitHub repository. The `iss` and `aud` claims are not claim rules: the issuer and the `audience` field on the Trusted Issuer cover them, and Harbor rejects both as claim paths. The audience can be any string, but using your registry domain keeps tokens scoped to your registry. The full API flow, which uses `openid_config_url` for online validation, is in [`examples/github-actions/`](examples/github-actions/).
+2. **Robot Account**: Turn on the federated robot account feature gate once (admin), then create a federated robot account tied to the Trusted Issuer, with a claim rule matching your GitHub repository. The `iss` and `aud` claims are not claim rules: the issuer and the `audience` field on the Trusted Issuer cover them, and Harbor rejects both as claim paths. The audience can be any string, but using your registry domain keeps tokens scoped to your registry. The full API flow is in [`examples/github-actions/`](examples/github-actions/).
    - `repository`: `<owner>/<repo>`
 
 ### Workflow Configuration
@@ -464,11 +464,11 @@ This example demonstrates how to authenticate to Harbor from a GitLab CI pipelin
 ### Prerequisites
 
 1. **Harbor Setup**: Create a Trusted Issuer in Harbor (`POST /api/v2.0/trusted-issuers`):
-   - OpenID Configuration URL: `https://gitlab.com/.well-known/openid-configuration` (`openid_config_url`)
+   - Issuer: `https://gitlab.com` (`issuer`), exactly as the token's `iss` claim has it, with no trailing slash
    - Audience: `<your-registry-domain>` (e.g., `macfly4200.8gears.ch`), required
-   - Issuer and JWKS URI: Harbor reads both from the discovery document
+   - JWKS URI: Harbor reads it from the discovery document at `https://gitlab.com/.well-known/openid-configuration`. `POST /api/v2.0/trusted-issuers/validate` runs the same checks without saving anything.
 
-2. **Robot Account**: Turn on the federated robot account feature gate once (admin), then create a federated robot account tied to the Trusted Issuer, with a claim rule matching your GitLab project. The `iss` and `aud` claims are not claim rules: the issuer and the `audience` field on the Trusted Issuer cover them, and Harbor rejects both as claim paths. The audience can be any string, but using your registry domain keeps tokens scoped to your registry. The full API flow, which uses `openid_config_url` for online validation, is in [`examples/gitlab-ci/`](examples/gitlab-ci/).
+2. **Robot Account**: Turn on the federated robot account feature gate once (admin), then create a federated robot account tied to the Trusted Issuer, with a claim rule matching your GitLab project. The `iss` and `aud` claims are not claim rules: the issuer and the `audience` field on the Trusted Issuer cover them, and Harbor rejects both as claim paths. The audience can be any string, but using your registry domain keeps tokens scoped to your registry. The full API flow is in [`examples/gitlab-ci/`](examples/gitlab-ci/).
    - `project_path`: `<namespace>/<project>`
 
 ### Pipeline Configuration
