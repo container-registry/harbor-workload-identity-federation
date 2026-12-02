@@ -59,11 +59,12 @@ mkdir -p .github/workflows
 cp examples/github-actions/example_1.yml .github/workflows/harbor-wif.yml
 ```
 
-Replace these values in the workflow:
+Set these in the job's `env`:
 
 ```text
-silly-snyder.container-registry.com -> <your-registry-domain>
-library/image -> <your-project>/<your-image>
+REGISTRY  <your-registry-domain>
+AUDIENCE  the audience of the Harbor Trusted Issuer, exactly as it is set there
+IMAGE     <your-registry-domain>/<your-project>/<your-image>:${{ github.sha }}
 ```
 
 The workflow must request an OIDC token:
@@ -74,15 +75,19 @@ permissions:
   contents: read
 ```
 
-The token request audience must exactly match the Harbor Trusted Issuer audience:
+`AUDIENCE` in the job's `env` goes into the token request, and it must exactly match the Harbor Trusted Issuer audience:
 
 ```bash
-"${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=<your-registry-domain-or-url>"
+"${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$AUDIENCE"
 ```
+
+The workflow builds the `Dockerfile` at the root of your repository.
 
 ## Notes
 
-The example prints only decoded JWT header and payload for debugging. Do not print the raw token in real pipelines.
+A GitHub token expires 5 minutes after it is minted, and Harbor accepts it for at most one more minute. `docker push` and `docker pull` hand the token from `docker login` to Harbor when they start, so each step mints its token and logs in right before them, after the build. A token from an earlier step would be refused once a long build has used up that time.
+
+Each step registers the token with `::add-mask::`, so the runner redacts it if a later command prints it. The first step prints only the decoded JWT header and payload, for debugging. Do not print the raw token in real pipelines.
 
 ## Harbor Side
 
