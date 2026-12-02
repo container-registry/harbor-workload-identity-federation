@@ -7,7 +7,6 @@ This example uses GitLab CI OIDC `id_tokens` to authenticate to Harbor without s
 Add your GitLab instance to Harbor as a Trusted Issuer. For GitLab.com:
 
 ```text
-OpenID configuration URL: https://gitlab.com/.well-known/openid-configuration
 Issuer: https://gitlab.com
 Audience: <your-registry-domain-or-url>
 ```
@@ -19,13 +18,22 @@ H=harbor.example.com
 AUD='<your-registry-domain-or-url>'
 A=(-u 'admin:<password>' -H "Content-Type: application/json")
 
-# Feature gate, once per Harbor.
-curl -s "${A[@]}" -X PUT "https://$H/api/v2.0/configurations" \
-  -d '{"enable_commercial_federated_robot_accounts":true}'
+# Feature gate, once per Harbor. Harbor 2.16 and newer:
+curl -s "${A[@]}" -X PUT "https://$H/api/v2.0/features/enable_commercial_federated_robot_accounts" \
+  -d '{"enabled":true}'
+# Harbor 2.15 keeps it in the configuration instead:
+# curl -s "${A[@]}" -X PUT "https://$H/api/v2.0/configurations" \
+#   -d '{"enable_commercial_federated_robot_accounts":true}'
 
-TI=$(jq -n --arg a "$AUD" --arg n gitlab-ci \
-  '{name:$n,offline_validation:false,openid_config_url:"https://gitlab.com/.well-known/openid-configuration",audience:$a}' \
-  | curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d @- | jq -r '.id // empty')
+TI_BODY=$(jq -n --arg a "$AUD" --arg n gitlab-ci \
+  '{name:$n,issuer:"https://gitlab.com",audience:$a}')
+
+# Dry run: Harbor fetches the discovery document and the keys, and answers with
+# what it would save or why it refuses. Nothing is stored.
+curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers/validate" -d "$TI_BODY" \
+  | jq '{issuer, supported_algorithms, claims_supported, errors}'
+
+TI=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d "$TI_BODY" | jq -r '.id // empty')
 
 RB=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/robots" \
   -d '{"name":"gitlab-ci","level":"system","duration":-1,"trusted_issuer_id":'$TI',"permissions":[{"kind":"project","namespace":"<project>","access":[{"resource":"repository","action":"pull"}]}]}' | jq -r '.id // empty')
@@ -33,6 +41,8 @@ RB=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/robots" \
 curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers/$TI/claims" \
   -d '{"rules":[{"claim_path":"project_path","value":"<group>/<project>","robot_id":'$RB'}]}'
 ```
+
+Harbor reads the discovery document from `https://gitlab.com/.well-known/openid-configuration` and refuses the issuer unless the document's `issuer` equals the one you gave, character for character. `https://gitlab.com/` with a trailing slash is a different issuer and matches no token. If Harbor answers `openid_config_url is required for online validation`, it predates configuring an issuer by URL alone: add `openid_config_url:"https://gitlab.com/.well-known/openid-configuration"` to the body.
 
 `iss` and `aud` are not claim rules. Both belong to the issuer, and Harbor rejects them as claim paths. A Trusted Issuer created before Harbor 2.15.12 may have no audience after the upgrade; see [Upgrading Harbor to 2.15.12](../../deploy/helm/harbor-credential-provider/README.md#upgrading-harbor-to-21512). `project_path` has to be in the issuer's `claims_supported`, and the match is exact. Add a `push` access entry next to `pull` if the job pushes images.
 
