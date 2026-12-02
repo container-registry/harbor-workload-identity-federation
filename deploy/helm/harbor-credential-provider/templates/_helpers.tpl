@@ -74,6 +74,18 @@ Registry audience (defaults to registry.host).
 {{- end }}
 
 {{/*
+Not `default`: it treats an explicit false the same as unset. k3d defaults to
+false because nothing on a k3d node can restart k3s.
+*/}}
+{{- define "harbor-credential-provider.kubeletRestart" -}}
+{{- if kindIs "bool" .Values.kubelet.restart }}
+{{- .Values.kubelet.restart }}
+{{- else }}
+{{- ne .Values.profile "k3d" }}
+{{- end }}
+{{- end }}
+
+{{/*
 Node audience RBAC resource name.
 */}}
 {{- define "harbor-credential-provider.nodeAudienceRoleName" -}}
@@ -162,7 +174,7 @@ changes the node install.
 - name: CONFIGURE_KUBELET
   value: {{ .Values.kubelet.configure | quote }}
 - name: RESTART_KUBELET
-  value: {{ .Values.kubelet.restart | quote }}
+  value: {{ include "harbor-credential-provider.kubeletRestart" . | quote }}
 - name: KUBELET_SERVICE
   value: {{ .Values.kubelet.serviceName | quote }}
 - name: SYSTEMD_DROP_IN_PATH

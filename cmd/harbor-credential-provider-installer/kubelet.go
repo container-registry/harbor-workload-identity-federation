@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -696,10 +697,29 @@ func setMicroK8sKubeletArgs(content, binDir, configPath string) string {
 	return strings.Join(kept, "\n")
 }
 
+// errNoSystemctl is kept apart from a failed restart because no retry can fix it.
+var errNoSystemctl = errors.New("systemctl not found on the node")
+
+// util-linux nsenter exits 127 when the program it execs is missing on the node.
+const nsenterExecNotFound = 127
+
+var k3dNodeName = regexp.MustCompile(`^k3d-(.+)-(?:server|agent)-[0-9]+$`)
+
 func restartKubelet(opts options) error {
+	return restartKubeletWith(opts, systemctl, systemctlQuiet)
+}
+
+// systemctl and probe are parameters so tests can simulate a node without systemctl.
+func restartKubeletWith(opts options, systemctl, probe func(args ...string) error) error {
 	if !opts.RestartKubelet {
-		fmt.Println("[WARN] Kubelet restart disabled. Restart or roll nodes before testing image pulls.")
+		fmt.Printf("[WARN] Kubelet restart disabled. %s\n", manualRestartSteps(opts))
 		return nil
+	}
+
+	// Probe before service discovery: rke2 discovery reads a missing systemctl as
+	// "no unit running" and would hide this error behind a role-detection error.
+	if err := probe("--version"); errors.Is(err, errNoSystemctl) {
+		return restartFailed(opts, err)
 	}
 
 	services, err := kubeletServices(opts, systemdRunsUnit)
@@ -710,10 +730,36 @@ func restartKubelet(opts options) error {
 	fmt.Printf("[INFO] Restarting %s\n", strings.Join(services, " "))
 	if opts.ConfigureKubelet && opts.Profile != "eks" && opts.Profile != "aws" {
 		if err := systemctl("daemon-reload"); err != nil {
-			return err
+			return restartFailed(opts, err)
 		}
 	}
-	return systemctl(append([]string{"restart"}, services...)...)
+	return restartFailed(opts, systemctl(append([]string{"restart"}, services...)...))
+}
+
+func restartFailed(opts options, err error) error {
+	if !errors.Is(err, errNoSystemctl) {
+		return err
+	}
+	return fmt.Errorf("%w. Nothing on this node can restart kubelet for the installer, "+
+		"and the files it needs are already in place. Reinstall with kubelet.restart=false "+
+		"(RESTART_KUBELET=false), then restart the node yourself. %s", err, manualRestartSteps(opts))
+}
+
+func manualRestartSteps(opts options) string {
+	match := k3dNodeName.FindStringSubmatch(opts.NodeName)
+	if opts.Profile != "k3d" && match == nil {
+		return "Restart or roll nodes before testing image pulls."
+	}
+	node, cluster := "<node>", "<cluster>"
+	if opts.NodeName != "" {
+		node = opts.NodeName
+	}
+	if match != nil {
+		cluster = match[1]
+	}
+	return fmt.Sprintf("k3s reads config.yaml.d only when it starts, and a k3d node has no init system "+
+		"to restart it. Next step, from the machine running k3d: docker restart %s, "+
+		"or for every node at once: k3d cluster stop %s && k3d cluster start %s", node, cluster, cluster)
 }
 
 // kubeletServices lists the units that have to come back before the node runs
@@ -749,16 +795,28 @@ func runSystemctl(stdout, stderr io.Writer, args ...string) error {
 	if err := cmd.Run(); err == nil {
 		return nil
 	} else if !errors.Is(err, exec.ErrNotFound) {
-		return fmt.Errorf("nsenter systemctl %s: %w", strings.Join(args, " "), err)
+		return systemctlError("nsenter systemctl", args, err, nsenterExitedNotFound(err))
 	}
 
 	cmd = exec.Command("systemctl", args...)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("systemctl %s: %w", strings.Join(args, " "), err)
+		return systemctlError("systemctl", args, err, errors.Is(err, exec.ErrNotFound))
 	}
 	return nil
+}
+
+func nsenterExitedNotFound(err error) bool {
+	var exitErr *exec.ExitError
+	return errors.As(err, &exitErr) && exitErr.ExitCode() == nsenterExecNotFound
+}
+
+func systemctlError(command string, args []string, err error, missing bool) error {
+	if missing {
+		return fmt.Errorf("%s %s: %w (%v)", command, strings.Join(args, " "), errNoSystemctl, err)
+	}
+	return fmt.Errorf("%s %s: %w", command, strings.Join(args, " "), err)
 }
 
 func detectK3sService(opts options, fallback string) string {
