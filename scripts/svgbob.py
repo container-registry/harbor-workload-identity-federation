@@ -24,11 +24,12 @@ import sys
 import zlib
 
 DASH = "-–>"
+OPENER = re.compile(r"<!--\s*```SVGBob\n")
 
 BLOCK = re.compile(
     r"(<!--\s*```SVGBob\n)"
     r"((?:(?!\n```).)*?)"
-    r"(\n```[^>]*?-->)"
+    r"(\n```(?:(?!-->).)*?-->)"
     r"(?:(\s*!\[[^\]]*\]\(https://kroki\.io/svgbob/svg/)[A-Za-z0-9_=-]*\))?",
     re.DOTALL,
 )
@@ -48,7 +49,7 @@ def main() -> int:
     check = "--check" in sys.argv[1:]
     root = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip()
     listed = subprocess.check_output(["git", "-C", root, "ls-files", "-z", "*.md"], text=True)
-    stale = []
+    stale, unparsed = [], []
     for rel in filter(None, listed.split("\0")):
         path = f"{root}/{rel}"
         try:
@@ -56,7 +57,11 @@ def main() -> int:
                 original = f.read()
         except (UnicodeDecodeError, FileNotFoundError):
             continue
-        updated = BLOCK.sub(render, original)
+        updated, matched = BLOCK.subn(render, original)
+        # A block the pattern cannot parse would otherwise be skipped and pass the check.
+        if matched != len(OPENER.findall(original)):
+            unparsed.append(rel)
+            continue
         if updated == original:
             continue
         stale.append(rel)
@@ -65,10 +70,11 @@ def main() -> int:
                 f.write(updated)
     for rel in stale:
         print(f"{'stale' if check else 'updated'}: {rel}")
+    for rel in unparsed:
+        print(f"unparsed SVGBob block, expected <!-- ```SVGBob ... ``` ... -->: {rel}", file=sys.stderr)
     if check and stale:
         print("run: task svgbob", file=sys.stderr)
-        return 1
-    return 0
+    return 1 if unparsed or (check and stale) else 0
 
 
 if __name__ == "__main__":
