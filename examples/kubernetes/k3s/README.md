@@ -57,7 +57,7 @@ A later file replaces a key set by an earlier one. If `config.yaml` or another d
 
 Anonymous requests then reach RBAC and get whatever `system:unauthenticated` or `system:anonymous` is bound to: the discovery document and keys through that binding, and the health and version endpoints Kubernetes grants by default. A CIS benchmark check for `--anonymous-auth=false` fails after this change.
 
-Rootless k3s (`k3s server --rootless`) runs with the same flag and gives the same `401`. The fix is the same drop-in, in the `.d` directory next to the config file the unit starts k3s with (`--config` or `K3S_CONFIG_FILE`), followed by `systemctl --user restart k3s-rootless`.
+Rootless k3s (`k3s server --rootless`) runs with the same flag and gives the same `401`. The fix is the same drop-in, in the `.d` directory next to the config file the unit starts k3s with (`--config` or `K3S_CONFIG_FILE`), followed by `systemctl --user restart k3s-rootless`. [Rootless k3s](#rootless-k3s) shows that setup.
 
 #### Only The Discovery Endpoints
 
@@ -106,6 +106,50 @@ journalctl -u k3s -u k3s-agent | grep -i credential-provider
 ```
 
 Server nodes run `k3s.service` and agent nodes run `k3s-agent.service`, so the log check names both units; naming only `k3s` returns nothing on an agent. The drop-in `cat` is the half that works the same everywhere.
+
+## Rootless k3s
+
+The installer does not support k3s started with `--rootless`, usually as the `k3s-rootless` user unit.
+
+With the default `kubelet.restart=true` the installer pod crashloops. It calls `systemctl` on the host's system bus to reload and restart k3s, and rootless k3s cannot reach that bus, so the pod logs `Failed to connect to system scope bus via local transport: Operation not permitted` and exits. `kubelet.restart=false` stops the crashloop but does not get you a working node.
+
+The installer's files also end up in the wrong place. Rootless k3s runs in its own namespaces, where `/etc` and `/var/lib` are in-memory copies of the host's. The installer writes its drop-in, binary and config into those copies. k3s does not read the drop-in from there, and a k3s restart throws the binary and config away.
+
+Set the node up by hand instead, without the chart. Apply the node audience RBAC from [`../rbac-audience.yaml`](../rbac-audience.yaml), with your Harbor audience in place of `harbor.example.com`. Keep the binary and the [`CredentialProviderConfig`](../k8s_credential_provider_config.yaml) under your home directory, where they survive restarts:
+
+```bash
+mkdir -p ~/.config/harbor-credential-provider/bin
+VERSION=v0.3.0   # a binary release, not a chart-v* one
+curl -fLo ~/.config/harbor-credential-provider/bin/harbor-credential-provider \
+  "https://github.com/container-registry/harbor-workload-identity-federation/releases/download/$VERSION/harbor-credential-provider-linux-amd64"
+chmod +x ~/.config/harbor-credential-provider/bin/harbor-credential-provider
+# Copy ../k8s_credential_provider_config.yaml to
+# ~/.config/harbor-credential-provider/config.yaml, then replace harbor.example.com
+# in matchImages and serviceAccountTokenAudience with your Harbor.
+```
+
+Give k3s a config file you own, so it reads the `.d` directory next to it:
+
+```bash
+mkdir -p ~/.config/k3s/config.yaml.d
+mkdir -p ~/.config/systemd/user/k3s-rootless.service.d
+printf '[Service]\nEnvironment=K3S_CONFIG_FILE=%%h/.config/k3s/config.yaml\n' \
+  > ~/.config/systemd/user/k3s-rootless.service.d/config.conf
+cat > ~/.config/k3s/config.yaml.d/99-harbor-credential-provider.yaml <<EOF
+image-credential-provider-bin-dir: "$HOME/.config/harbor-credential-provider/bin"
+image-credential-provider-config: "$HOME/.config/harbor-credential-provider/config.yaml"
+EOF
+systemctl --user daemon-reload
+systemctl --user restart k3s-rootless
+```
+
+If the unit already passes `--config`, skip the systemd override and put the drop-in in the `.d` directory next to that file. The anonymous-auth drop-in from [Online Validation](#online-validation) goes in the same directory, written without `sudo`.
+
+The binary above is the x86-64 build; arm64 nodes take `harbor-credential-provider-linux-arm64`. To check that k3s picked the flags up:
+
+```bash
+journalctl --user -u k3s-rootless | grep -i credential-provider
+```
 
 ## Uninstall
 
