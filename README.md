@@ -864,6 +864,11 @@ A Harbor on plain HTTP also needs a containerd registry entry on each node; see 
 | `400 audience is required` | Trusted Issuer created without `audience` | Add the `audience` field |
 | `400 claim_path 'iss' is not accepted` | `iss` or `aud` sent as a claim rule | Remove it; both belong to the issuer |
 | `401 Unauthorized` | JWKS mismatch, wrong audience, or a `sub` rule that is not an exact match | Verify JWKS, the issuer's audience and the exact `sub` value |
+| `400 failed to fetch OpenID discovery document` on create or validate | Harbor cannot read `<issuer>/.well-known/openid-configuration`: no route, a certificate Harbor does not trust, or a cluster that refuses anonymous discovery requests | Check the route from harbor-core. For a private CA, set the issuer's `ca_bundle`. For a cluster issuer, allow anonymous discovery; see [Harbor Setup](examples/kubernetes/README.md#harbor-setup) |
+| `400 the URL's host is not allowed by the trusted issuer egress policy` | The issuer or JWKS host is a private address and Harbor's egress policy blocks it | Add the hosts to `HARBOR_TRUSTED_ISSUER_EGRESS_ALLOWLIST` on harbor-core |
+| `400 issuer "<a>" in the OpenID discovery document does not match the expected issuer "<b>"` | The configured issuer differs from the discovery document's, often by a trailing slash | Use the document's `issuer` exactly |
+| `400 openid_config_url is required for online validation` | This Harbor cannot derive the discovery URL from the issuer | Add `openid_config_url`, the issuer followed by `/.well-known/openid-configuration` |
+| `400 enable_commercial_federated_robot_accounts is a feature toggle` | Harbor 2.16 or newer, gate set through `/configurations` | `PUT /api/v2.0/features/enable_commercial_federated_robot_accounts` with `{"enabled":true}` |
 | `trusted issuer <name> has no audience` in the harbor-core log, `401` on pull | Trusted Issuer created before Harbor 2.15.12 without an issuer-level `aud` rule | Set its audience once; see [Upgrading Harbor to 2.15.12](deploy/helm/harbor-credential-provider/README.md#upgrading-harbor-to-21512) |
 
 Flux errors (`serviceaccounts/token`, the audience refusal, a ServiceAccount that is not opted in) are in the [Flux example](examples/flux/#troubleshooting).
