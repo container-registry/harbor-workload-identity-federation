@@ -98,7 +98,7 @@ curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers/validate" -d "$TI
   | jq '{issuer, supported_algorithms, claims_supported, errors}'
 ```
 
-A Harbor that answers `openid_config_url is required for online validation` predates configuring an issuer by URL alone. Add `openid_config_url:(($iss|sub("/$";""))+"/.well-known/openid-configuration")` to the body there. Create the issuer once `errors` is `null`:
+Harbor releases older than 2.15.16 and 2.16.1 answer `openid_config_url is required for online validation`. There, add `openid_config_url:(($iss|sub("/$";""))+"/.well-known/openid-configuration")` to the body there. Create the issuer once `errors` is `null`:
 
 ```bash
 TI=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d "$TI_BODY" | jq -r '.id // empty')
