@@ -156,7 +156,7 @@ TI=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d "$TI_BOD
         pathType: File
   ```
 
-  That applies at `kubeadm init`. On a running cluster, make the same change in `/etc/kubernetes/manifests/kube-apiserver.yaml` on each control-plane node. The [k3s page](k3s/README.md#only-the-discovery-endpoints) and the [k3d page](k3d/README.md#only-the-discovery-endpoints) show the k3s setup, which needs only the two discovery paths.
+  That applies at `kubeadm init`. On a running cluster, edit `/etc/kubernetes/manifests/kube-apiserver.yaml` on each control-plane node: add the flag to the container's `command`, a `hostPath` volume for the file, and a matching `volumeMount`. Without the mount the API server cannot read the file and does not start. The [k3s page](k3s/README.md#only-the-discovery-endpoints) and the [k3d page](k3d/README.md#only-the-discovery-endpoints) show the k3s setup, which needs only the two discovery paths.
 
 - Harbor's egress policy lets harbor-core reach those addresses. Trusted issuer fetches follow `HARBOR_TRUSTED_ISSUER_EGRESS_POLICY` and `HARBOR_TRUSTED_ISSUER_EGRESS_ALLOWLIST`, and fall back to the webhook egress settings when those are unset. The Harbor 2.16 chart sets the webhook policy to `block_restricted`, which allows private networks. With the 2.15 chart defaults, or under `public_only`, Harbor answers `the URL's host is not allowed by the trusted issuer egress policy` until the issuer and JWKS hosts are allowlisted, as host names or CIDRs separated by commas, through `core.extraEnv`:
 
