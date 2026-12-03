@@ -40,6 +40,52 @@ mirrors:
 
 A Harbor on TLS needs no such file.
 
+### Online Validation
+
+k3s starts kube-apiserver with `--anonymous-auth=false`. Harbor reads the issuer's discovery document and keys without credentials, so the API server answers `401` even with the `oidc-discovery-anonymous` binding from [Harbor Setup](../README.md#harbor-setup) in place, and validate answers `failed to fetch OpenID discovery document`. The offline JWKS variant needs none of this. For online validation, turn anonymous auth back on, on every server node, one node at a time:
+
+```bash
+sudo mkdir -p /etc/rancher/k3s/config.yaml.d
+sudo tee /etc/rancher/k3s/config.yaml.d/50-anonymous-auth.yaml <<'EOF'
+kube-apiserver-arg:
+  - anonymous-auth=true
+EOF
+sudo systemctl restart k3s
+```
+
+A later file replaces a key set by an earlier one. If `config.yaml` or another drop-in also sets `kube-apiserver-arg`, write the key as `kube-apiserver-arg+` in each, so k3s adds to the list instead of replacing it.
+
+Anonymous requests then reach RBAC and get whatever `system:unauthenticated` or `system:anonymous` is bound to: the discovery document and keys through that binding, and the health and version endpoints Kubernetes grants by default. A CIS benchmark check for `--anonymous-auth=false` fails after this change.
+
+Rootless k3s (`k3s server --rootless`) runs with the same flag and gives the same `401`. The fix is the same drop-in, in the `.d` directory next to the config file the unit starts k3s with (`--config` or `K3S_CONFIG_FILE`), followed by `systemctl --user restart k3s-rootless`.
+
+#### Only The Discovery Endpoints
+
+k3s v1.32.5+k3s1, v1.33.1+k3s1 and later can allow anonymous requests on the two discovery paths only, with the rest of the API closed. When `kube-apiserver-arg` sets `authentication-config`, these releases leave out their own `--anonymous-auth=false` and log `Not setting kube-apiserver 'anonymous-auth' flag due to user-provided 'authentication-config' file.` Older releases still pass the flag, and kube-apiserver exits because that flag `cannot be set when anonymous field is configured in authentication configuration file`.
+
+This replaces the `anonymous-auth=true` drop-in; with both present the API server exits with the same error. On every server node, one node at a time:
+
+```bash
+sudo mkdir -p /etc/rancher/k3s/config.yaml.d
+sudo tee /etc/rancher/k3s/auth-config.yaml <<'EOF'
+apiVersion: apiserver.config.k8s.io/v1   # v1beta1 on k3s 1.32 and 1.33
+kind: AuthenticationConfiguration
+anonymous:
+  enabled: true
+  conditions:
+    - path: /.well-known/openid-configuration
+    - path: /openid/v1/jwks
+EOF
+sudo rm -f /etc/rancher/k3s/config.yaml.d/50-anonymous-auth.yaml
+sudo tee /etc/rancher/k3s/config.yaml.d/50-authentication-config.yaml <<'EOF'
+kube-apiserver-arg:
+  - authentication-config=/etc/rancher/k3s/auth-config.yaml
+EOF
+sudo systemctl restart k3s
+```
+
+k3s 1.32 and 1.33 only accept `apiserver.config.k8s.io/v1beta1`; `v1` needs 1.34. Anonymous requests to `/version`, `/healthz`, `/api` and every other path then get `401`, and k3s needs no other paths listed. The `oidc-discovery-anonymous` binding from [Harbor Setup](../README.md#harbor-setup) is still needed; without it the two paths answer `403`. The `+` suffix rule above applies to this drop-in too. On rootless k3s, put the drop-in in the `.d` directory next to the unit's config file, point `authentication-config` at a file under your home directory, and restart with `systemctl --user restart k3s-rootless`. The [Kubernetes page](../README.md#harbor-setup) covers the version requirements and kubeadm.
+
 ## Audience
 
 The node has to be allowed to ask for a token with your Harbor audience. That permission is the node audience RBAC, which the chart creates by default, or apply it by hand from [`../rbac-audience.yaml`](../rbac-audience.yaml).
