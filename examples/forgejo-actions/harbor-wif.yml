@@ -1,0 +1,52 @@
+name: Push to Harbor with a Forgejo OIDC token
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Lets every job in this workflow request an OIDC ID token.
+enable-openid-connect: true
+
+env:
+  REGISTRY: 8gcr.container-registry.dev
+  IMAGE: 8gcr.container-registry.dev/forgejo-wif/hello
+
+jobs:
+  build-and-push:
+    runs-on: codeberg-small
+    # Codeberg's hosted runners have no Docker daemon, so build with Buildah.
+    # Buildah 1.44 has a bug that breaks this setup, hence the 1.43 pin.
+    container:
+      image: quay.io/buildah/stable:v1.43.5
+    env:
+      BUILDAH_ISOLATION: chroot
+      STORAGE_DRIVER: vfs
+    steps:
+      - name: Log in to Harbor with a Forgejo OIDC token
+        run: |
+          command -v curl >/dev/null || dnf -y -q install curl
+
+          # The audience must match the audience of the Harbor trusted issuer.
+          RESPONSE=$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$REGISTRY")
+          TOKEN=$(echo "$RESPONSE" | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')
+
+          # Print only the decoded payload, never the raw token.
+          PAYLOAD=$(echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+')
+          while [ $(( ${#PAYLOAD} % 4 )) -ne 0 ]; do PAYLOAD="$PAYLOAD="; done
+          echo "$PAYLOAD" | base64 -d; echo
+
+          echo "$TOKEN" | buildah login -u forgejo --password-stdin "$REGISTRY"
+
+      - name: Build and push
+        run: |
+          printf 'FROM docker.io/library/alpine:3.21\nLABEL org.opencontainers.image.source="%s"\n' \
+            "${{ github.server_url }}/${{ github.repository }}" > Containerfile
+          buildah build -t "$IMAGE:${{ github.sha }}" .
+          buildah push "$IMAGE:${{ github.sha }}"
+
+      - name: Pull
+        run: |
+          buildah rmi "$IMAGE:${{ github.sha }}"
+          buildah pull "$IMAGE:${{ github.sha }}"

@@ -33,7 +33,7 @@ The repository used to be called `federated-idp-examples`. GitHub redirects the 
 - CircleCI (see [`examples/circleci/`](examples/circleci/))
 - Kubernetes 1.34+ (via Service Account tokens)
 - FluxCD 2.10+ (`OCIRepository` and `ImageRepository` with Kubernetes ServiceAccount tokens, see [`examples/flux/`](examples/flux/))
-- Forgejo Actions (TBD)
+- Forgejo Actions, including Codeberg (see [`examples/forgejo-actions/`](examples/forgejo-actions/))
 
 ---
 
@@ -593,6 +593,19 @@ echo "$TOKEN" | docker login -u circleci --password-stdin <your-registry-domain>
 
 ---
 
+## Forgejo Actions Example
+
+Forgejo Actions issues OIDC tokens when a workflow sets `enable-openid-connect: true`. The issuer is the instance URL followed by `/api/actions`, for Codeberg `https://codeberg.org/api/actions`. Every repository on the instance shares that issuer, so pin the federated robot on `repository_id`. The job requests a token whose audience matches the Trusted Issuer:
+
+```bash
+curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+  "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=<your-registry-domain>"
+```
+
+[`examples/forgejo-actions/`](examples/forgejo-actions/) has the Harbor setup, the token claims and a workflow that builds with Buildah on Codeberg's hosted runners.
+
+---
+
 ## How It Works
 
 1. **Token Request**: The CI/CD platform (GitHub Actions, GitLab CI) provides an OIDC token to the job. GitHub uses environment variables and a curl request, while GitLab provides the token directly via `id_tokens`.
@@ -912,6 +925,10 @@ See also the security notes on the [Federated Identity Provider page](https://co
 ### CircleCI
 - [CircleCI OIDC Tokens](https://circleci.com/docs/guides/permissions-authentication/openid-connect-tokens/)
 - [CircleCI OIDC Tokens With Custom Claims](https://circleci.com/docs/guides/permissions-authentication/oidc-tokens-with-custom-claims/)
+
+### Forgejo Actions
+- [Forgejo Actions OpenID Connect](https://forgejo.org/docs/next/user/actions/security-openid-connect/)
+- [Codeberg hosted Forgejo Actions](https://codeberg.org/actions/meta)
 
 ### GitLab CI
 - [GitLab OIDC Documentation](https://docs.gitlab.com/ci/yaml/#id_tokens)
