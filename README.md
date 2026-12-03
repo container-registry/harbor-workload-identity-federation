@@ -30,6 +30,7 @@ The repository used to be called `federated-idp-examples`. GitHub redirects the 
 
 - GitHub Actions
 - GitLab CI
+- CircleCI (see [`examples/circleci/`](examples/circleci/))
 - Kubernetes 1.34+ (via Service Account tokens)
 - FluxCD 2.10+ (`OCIRepository` and `ImageRepository` with Kubernetes ServiceAccount tokens, see [`examples/flux/`](examples/flux/))
 - Forgejo Actions (TBD)
@@ -579,6 +580,19 @@ Here's an example of what a GitLab CI OIDC token looks like:
 
 ---
 
+## CircleCI Example
+
+CircleCI issues an OIDC token per job on every cloud plan, including Free. Each CircleCI organization has its own issuer, `https://oidc.circleci.com/org/<org-id>`, so create one Harbor Trusted Issuer per CircleCI organization. Match the federated robot on `oidc.circleci.com/project-id`. The job requests a token whose audience matches the Trusted Issuer:
+
+```bash
+TOKEN=$(circleci run oidc get --aud "<your-registry-domain>")
+echo "$TOKEN" | docker login -u circleci --password-stdin <your-registry-domain>
+```
+
+[`examples/circleci/`](examples/circleci/) has the Harbor setup, the token claims and the full config.
+
+---
+
 ## How It Works
 
 1. **Token Request**: The CI/CD platform (GitHub Actions, GitLab CI) provides an OIDC token to the job. GitHub uses environment variables and a curl request, while GitLab provides the token directly via `id_tokens`.
@@ -894,6 +908,10 @@ See also the security notes on the [Federated Identity Provider page](https://co
 ### GitHub Actions
 - [GitHub OIDC Documentation](https://docs.github.com/en/actions/deployment/security-hardening-your-deployments/about-security-hardening-with-openid-connect)
 - [GitHub OIDC Token Claims](https://docs.github.com/en/actions/deployment/security-hardening-your-deployments/about-security-hardening-with-openid-connect#understanding-the-oidc-token)
+
+### CircleCI
+- [CircleCI OIDC Tokens](https://circleci.com/docs/guides/permissions-authentication/openid-connect-tokens/)
+- [CircleCI OIDC Tokens With Custom Claims](https://circleci.com/docs/guides/permissions-authentication/oidc-tokens-with-custom-claims/)
 
 ### GitLab CI
 - [GitLab OIDC Documentation](https://docs.gitlab.com/ci/yaml/#id_tokens)

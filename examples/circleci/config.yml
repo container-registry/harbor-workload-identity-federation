@@ -1,0 +1,39 @@
+version: 2.1
+
+jobs:
+  build-and-push:
+    docker:
+      - image: cimg/base:current
+    environment:
+      REGISTRY: 8gcr.container-registry.dev
+      IMAGE: 8gcr.container-registry.dev/circleci-wif/credential-provider-harbor-deployer
+    steps:
+      - checkout
+      - setup_remote_docker
+      - run:
+          name: Log in to Harbor with a CircleCI OIDC token
+          command: |
+            # The audience must match the audience of the Harbor trusted issuer.
+            TOKEN=$(circleci run oidc get --aud "$REGISTRY")
+
+            # Print only the decoded payload, never the raw token.
+            PAYLOAD=$(echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+')
+            while [ $(( ${#PAYLOAD} % 4 )) -ne 0 ]; do PAYLOAD="$PAYLOAD="; done
+            echo "$PAYLOAD" | base64 -d | jq .
+
+            echo "$TOKEN" | docker login -u circleci --password-stdin "$REGISTRY"
+      - run:
+          name: Build and push
+          command: |
+            docker build -t "$IMAGE:$CIRCLE_SHA1" .
+            docker push "$IMAGE:$CIRCLE_SHA1"
+      - run:
+          name: Pull
+          command: |
+            docker rmi "$IMAGE:$CIRCLE_SHA1"
+            docker pull "$IMAGE:$CIRCLE_SHA1"
+
+workflows:
+  harbor-wif:
+    jobs:
+      - build-and-push
