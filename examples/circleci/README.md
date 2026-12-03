@@ -38,9 +38,7 @@ TOKEN=$(circleci run oidc get --aud "<your-registry-domain-or-url>")
 echo "$TOKEN" | docker login -u circleci --password-stdin <your-registry-domain>
 ```
 
-The `$CIRCLE_OIDC_TOKEN` environment variable also holds a token, but its audience is always the organization ID. Use `circleci run oidc get --aud` so that Harbor sees the audience it expects.
-
-Harbor ignores the username; the token is the password.
+The `$CIRCLE_OIDC_TOKEN` environment variable also holds a token, but its audience is always the organization ID. Use `circleci run oidc get --aud` so that Harbor sees the audience it expects. The token goes in as the password, and Harbor does not check the username.
 
 ## Example Token Payload
 

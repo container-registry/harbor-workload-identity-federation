@@ -589,7 +589,7 @@ TOKEN=$(circleci run oidc get --aud "<your-registry-domain>")
 echo "$TOKEN" | docker login -u circleci --password-stdin <your-registry-domain>
 ```
 
-Setup, claims and the full config: [`examples/circleci/`](examples/circleci/).
+[`examples/circleci/`](examples/circleci/) has the Harbor setup, the token claims and the full config.
 
 ---
 
