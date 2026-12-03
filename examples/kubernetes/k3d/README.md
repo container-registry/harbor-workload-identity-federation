@@ -64,6 +64,27 @@ docker restart k3d-credential-provider-test-server-0
 
 A fresh k3d node has no other file in `config.yaml.d` that sets `kube-apiserver-arg`. If you added one, write the key as `kube-apiserver-arg+`, as the [k3s page](../k3s/README.md#online-validation) explains, so neither file drops the other's flags.
 
+### Only The Discovery Endpoints
+
+To allow anonymous requests on the two discovery paths only, as the [k3s page](../k3s/README.md#only-the-discovery-endpoints) describes, mount an authentication configuration into the server node and pass it when you create the cluster. This takes k3s release v1.32.5+k3s1, v1.33.1+k3s1 or later (image tag `v1.32.5-k3s1` and so on), and replaces the `anonymous-auth=true` drop-in above:
+
+```bash
+cat > auth-config.yaml <<'EOF'
+apiVersion: apiserver.config.k8s.io/v1   # v1beta1 on k3s 1.32 and 1.33
+kind: AuthenticationConfiguration
+anonymous:
+  enabled: true
+  conditions:
+    - path: /.well-known/openid-configuration
+    - path: /openid/v1/jwks
+EOF
+k3d cluster create --config examples/kubernetes/k3d-config.yaml \
+  --volume "$PWD/auth-config.yaml:/etc/rancher/k3s/auth-config.yaml@server:*" \
+  --k3s-arg "--kube-apiserver-arg=authentication-config=/etc/rancher/k3s/auth-config.yaml@server:*"
+```
+
+The `oidc-discovery-anonymous` binding from [Harbor Setup](../README.md#harbor-setup) is still needed. The volume source has to be an absolute path. A cluster that already exists cannot take a new mount, so delete it first with `k3d cluster delete credential-provider-test`.
+
 ## Cleanup
 
 The cluster is disposable, so deleting it is the removal. The nodes were containers, so nothing is left behind:
