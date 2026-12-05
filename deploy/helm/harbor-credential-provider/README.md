@@ -303,7 +303,7 @@ That holds only where a replacement was written. With `kubelet.configure=false`,
 
 The cluster half is only half the setup. In Harbor 2.15.12 or newer:
 
-1. Create a Trusted Issuer with the cluster's issuer URL (or OpenID configuration URL) and JWKS, and set its `audience` field to the value of `registry.audience`, which defaults to `registry.host`. The token's `aud` has to equal it exactly. The issuer URL plus the audience identify a Trusted Issuer, so one issuer URL can be registered several times with different audiences.
+1. Create a Trusted Issuer with the cluster's issuer URL, exactly as the token's `iss` claim has it, and set its `audience` field to the value of `registry.audience`, which defaults to `registry.host`. The token's `aud` has to equal it exactly. The issuer URL plus the audience identify a Trusted Issuer, so one issuer URL can be registered several times with different audiences. Harbor validates online by fetching the issuer's discovery document and keys, or offline against JWKS you paste in. `POST /api/v2.0/trusted-issuers/validate` runs the checks without saving. A Harbor that answers `openid_config_url is required for online validation` also needs the discovery URL; see [Harbor Setup](../../../examples/kubernetes/README.md#harbor-setup).
 2. Create a federated robot account with `trusted_issuer_id` set to that issuer, and add its claim rules through `POST /api/v2.0/trusted-issuers/{id}/claims`, usually one `sub` rule per service account (`system:serviceaccount:<namespace>:<name>`).
 
 Do not add `iss` or `aud` claim rules. The Trusted Issuer matches both, and Harbor rejects them as claim paths with `400`. [`scripts/harbor-federated-robot.sh`](../../../scripts/harbor-federated-robot.sh) runs these steps against the Harbor API. The walkthrough is [Federated Identity Provider for Workload Authentication](https://container-registry.com/docs/2.16/administration-manual/authentication-management/system-robot-accounts/federated-identity-provider-for-workload-authentication/).
@@ -336,7 +336,7 @@ When the audience is right, robot accounts and their claim rules need no change.
 
 The audience can be set only once. Another `PUT` answers `cannot modify audience after it is set`, so a wrong value means deleting the Trusted Issuer and creating it again. Harbor refuses to delete a Trusted Issuer that still has robots (`Please delete the associated robots before deleting the trusted issuer`), and deleting a robot deletes its claim rules with it. So:
 
-1. Record the Trusted Issuer's settings (`GET /api/v2.0/trusted-issuers/<id>`: name, issuer or OpenID configuration URL, validation mode, JWKS, project), each robot's permissions, and the claim rules (`GET /api/v2.0/trusted-issuers/<id>/claims`).
+1. Record the Trusted Issuer's settings (`GET /api/v2.0/trusted-issuers/<id>`: name, issuer, OpenID configuration URL if set, CA bundle, validation mode, JWKS, project), each robot's permissions, and the claim rules (`GET /api/v2.0/trusted-issuers/<id>/claims`).
 2. Delete the robots, then the Trusted Issuer.
 3. Create the Trusted Issuer again from the recorded settings, with the right `audience`.
 4. Create the robots again with `trusted_issuer_id` set to the new issuer and the same permissions.
