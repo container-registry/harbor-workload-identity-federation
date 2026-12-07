@@ -114,6 +114,50 @@ TI=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d "$TI_BOD
     --clusterrole=system:service-account-issuer-discovery --group=system:unauthenticated
   ```
 
+  k3s turns anonymous auth off by default, and k3d inherits that. Validate then answers `failed to fetch OpenID discovery document` with the binding in place, and harbor-core logs `unexpected status 401`. The [k3s page](k3s/README.md#online-validation) shows how to turn it back on, and the [k3d page](k3d/README.md#harbor-has-to-reach-the-issuer) does the same inside the node container.
+
+  On Kubernetes 1.32 and later, the API server can allow anonymous requests on chosen paths only, so the rest of the API stays closed. Write a structured authentication configuration and pass it with `--authentication-config`:
+
+  ```yaml
+  # /etc/kubernetes/auth-config.yaml
+  apiVersion: apiserver.config.k8s.io/v1   # v1beta1 on 1.32 and 1.33
+  kind: AuthenticationConfiguration
+  anonymous:
+    enabled: true
+    conditions:
+      - path: /.well-known/openid-configuration
+      - path: /openid/v1/jwks
+      # kubeadm only: its probes and token-based join run without credentials.
+      - path: /livez
+      - path: /readyz
+      - path: /api/v1/namespaces/kube-public/configmaps/cluster-info
+  ```
+
+  ```text
+  --authentication-config=/etc/kubernetes/auth-config.yaml
+  ```
+
+  Remove `--anonymous-auth` from the command line, whatever its value. The API server refuses to start with both and logs that the flag `cannot be set when anonymous field is configured in authentication configuration file`. Anonymous requests to any other path get `401`, and the binding above still decides what the two discovery paths return. If the API server already reads an authentication configuration file, add the `anonymous` block to it.
+
+  Kubernetes 1.32 and 1.33 only accept `v1beta1` and exit with `no kind "AuthenticationConfiguration" is registered for version "apiserver.config.k8s.io/v1"` on `v1`; `v1` works from 1.34. Path conditions need the `AnonymousAuthConfigurableEndpoints` feature gate, which is beta and on by default in 1.32 and 1.33 and GA from 1.34. Leave the last three paths out unless the cluster runs on kubeadm. kubeadm probes `/livez` and `/readyz` without credentials, and `kubeadm join` with a token reads `cluster-info` the same way; without them the API server never turns ready and joins fail with `401 Unauthorized`. On kubeadm, put the file on every control-plane node and pass the flag and the mount through the `ClusterConfiguration`:
+
+  ```yaml
+  apiVersion: kubeadm.k8s.io/v1beta4
+  kind: ClusterConfiguration
+  apiServer:
+    extraArgs:
+      - name: authentication-config
+        value: /etc/kubernetes/auth-config.yaml
+    extraVolumes:
+      - name: auth-config
+        hostPath: /etc/kubernetes/auth-config.yaml
+        mountPath: /etc/kubernetes/auth-config.yaml
+        readOnly: true
+        pathType: File
+  ```
+
+  That applies at `kubeadm init`. On a running cluster, edit `/etc/kubernetes/manifests/kube-apiserver.yaml` on each control-plane node: add the flag to the container's `command`, a `hostPath` volume for the file, and a matching `volumeMount`. Without the mount the API server cannot read the file and does not start. The [k3s page](k3s/README.md#only-the-discovery-endpoints) and the [k3d page](k3d/README.md#only-the-discovery-endpoints) show the k3s setup, which needs only the two discovery paths.
+
 - Harbor's egress policy lets harbor-core reach those addresses. Trusted issuer fetches follow `HARBOR_TRUSTED_ISSUER_EGRESS_POLICY` and `HARBOR_TRUSTED_ISSUER_EGRESS_ALLOWLIST`, and fall back to the webhook egress settings when those are unset. The Harbor 2.16 chart sets the webhook policy to `block_restricted`, which allows private networks. With the 2.15 chart defaults, or under `public_only`, Harbor answers `the URL's host is not allowed by the trusted issuer egress policy` until the issuer and JWKS hosts are allowlisted, as host names or CIDRs separated by commas, through `core.extraEnv`:
 
   ```yaml

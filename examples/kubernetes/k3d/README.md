@@ -62,13 +62,46 @@ kubectl get pod httpd -w
 
 ## Harbor Has To Reach the Issuer
 
-A k3d cluster on your machine is not reachable from a hosted Harbor, so online validation will not work. Configure the Trusted Issuer with inline JWKS instead. A Harbor on the same machine or in the cluster can validate online with the cluster CA as `ca_bundle`; see [Harbor Setup](../README.md#harbor-setup).
+A k3d cluster on your machine is not reachable from a hosted Harbor, so online validation will not work. Configure the Trusted Issuer with inline JWKS instead:
 
 ```bash
 kubectl get --raw "$(kubectl get --raw /.well-known/openid-configuration | jq -r .jwks_uri)"
 ```
 
 Paste that into the Trusted Issuer. The [Talos example](../../talos/) walks through the same offline setup in more detail.
+
+A Harbor on the same machine or in the cluster can validate online with the cluster CA as `ca_bundle`; see [Harbor Setup](../README.md#harbor-setup). k3s turns anonymous auth off, and validate answers `failed to fetch OpenID discovery document` until it is back on; the [k3s page](../k3s/README.md#online-validation) explains why.
+
+The node is a container, so write the k3s drop-in inside the server container and restart the container:
+
+```bash
+docker exec k3d-credential-provider-test-server-0 sh -c \
+  'mkdir -p /etc/rancher/k3s/config.yaml.d && printf "kube-apiserver-arg:\n  - anonymous-auth=true\n" > /etc/rancher/k3s/config.yaml.d/50-anonymous-auth.yaml'
+docker restart k3d-credential-provider-test-server-0
+```
+
+A fresh k3d node has no other file in `config.yaml.d` that sets `kube-apiserver-arg`. If you added one, write the key as `kube-apiserver-arg+`, as the [k3s page](../k3s/README.md#online-validation) explains, so neither file drops the other's flags.
+
+### Only The Discovery Endpoints
+
+To allow anonymous requests on the two discovery paths only, as the [k3s page](../k3s/README.md#only-the-discovery-endpoints) describes, mount an authentication configuration into the server node and pass it when you create the cluster. This takes k3s release v1.32.5+k3s1, v1.33.1+k3s1 or later (image tag `v1.32.5-k3s1` and so on), and replaces the `anonymous-auth=true` drop-in above:
+
+```bash
+cat > auth-config.yaml <<'EOF'
+apiVersion: apiserver.config.k8s.io/v1   # v1beta1 on k3s 1.32 and 1.33
+kind: AuthenticationConfiguration
+anonymous:
+  enabled: true
+  conditions:
+    - path: /.well-known/openid-configuration
+    - path: /openid/v1/jwks
+EOF
+k3d cluster create --config examples/kubernetes/k3d-config.yaml \
+  --volume "$PWD/auth-config.yaml:/etc/rancher/k3s/auth-config.yaml@server:*" \
+  --k3s-arg "--kube-apiserver-arg=authentication-config=/etc/rancher/k3s/auth-config.yaml@server:*"
+```
+
+The `oidc-discovery-anonymous` binding from [Harbor Setup](../README.md#harbor-setup) is still needed. The volume source has to be an absolute path. A cluster that already exists cannot take a new mount, so delete it first with `k3d cluster delete credential-provider-test`.
 
 ## Cleanup
 
