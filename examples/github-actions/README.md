@@ -75,10 +75,12 @@ permissions:
   contents: read
 ```
 
-`AUDIENCE` in the job's `env` goes into the token request, and it must exactly match the Harbor Trusted Issuer audience:
+`AUDIENCE` in the job's `env` goes into the token request, URL-encoded by curl so an audience with `&` or `#` arrives intact, and it must exactly match the Harbor Trusted Issuer audience:
 
 ```bash
-"${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$AUDIENCE"
+curl -sSfG --data-urlencode "audience=$AUDIENCE" \
+  -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+  "$ACTIONS_ID_TOKEN_REQUEST_URL"
 ```
 
 The workflow builds the `Dockerfile` at the root of your repository. The build runs before the login, so its base images have to be pullable without Harbor credentials. If the `Dockerfile` pulls a base image from a private Harbor project, mint a token and log in before the build as well.
