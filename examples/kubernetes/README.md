@@ -55,7 +55,14 @@ A=(-u 'admin:<password>' -H "Content-Type: application/json")
 
 Upgrading from a Harbor older than 2.15.12 with an existing Trusted Issuer? Check its audience first: [Upgrading Harbor to 2.15.12](../../deploy/helm/harbor-credential-provider/README.md#upgrading-harbor-to-21512).
 
-**1. Turn on the feature gate.** Federated robot accounts are off by default, and every call below returns 403 until you enable them. This is a system configuration, so you do it once per Harbor:
+**1. Turn on the feature gate.** Federated robot accounts are off by default, and every call below returns 403 until you enable them. You do it once per Harbor. Harbor 2.16 and newer keep it with the other feature toggles:
+
+```bash
+curl -s "${A[@]}" -X PUT "https://$H/api/v2.0/features/enable_commercial_federated_robot_accounts" \
+  -d '{"enabled":true}'
+```
+
+Harbor 2.15 keeps it in the system configuration, and 2.16 answers this call with `400 ... is a feature toggle`:
 
 ```bash
 curl -s "${A[@]}" -X PUT "https://$H/api/v2.0/configurations" \
@@ -80,12 +87,21 @@ TI=$(jq -n --argjson k "$JWKS" --arg iss "$ISS" --arg a "$AUD" --arg n my-cluste
   | curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d @- | jq -r '.id // empty')
 ```
 
-If the issuer is publicly reachable, as on EKS, GKE and AKS, let Harbor validate online instead. Give it the discovery URL and no keys. `ISS` is the issuer URL from the command above. Harbor reads the supported claims from the discovery document:
+If the issuer is publicly reachable, as on EKS, GKE and AKS, let Harbor validate online instead. Give it the issuer URL and no keys. `ISS` is the issuer URL from the command above, and it has to stay exactly that: Harbor fetches the discovery document under the issuer (`/.well-known/openid-configuration`) and refuses the issuer unless the document's `issuer` is the same string, so a trailing slash makes it a different issuer. Harbor reads the keys and the supported claims from the discovery document.
+
+Check it first. `validate` runs every check of the create and saves nothing, so a firewall, an untrusted certificate or an issuer mismatch shows up here with Harbor's own message:
 
 ```bash
-TI=$(jq -n --arg iss "$ISS" --arg a "$AUD" --arg n my-cluster \
-  '{name:$n,offline_validation:false,openid_config_url:($iss+"/.well-known/openid-configuration"),audience:$a}' \
-  | curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d @- | jq -r '.id // empty')
+TI_BODY=$(jq -n --arg iss "$ISS" --arg a "$AUD" --arg n my-cluster \
+  '{name:$n,issuer:$iss,audience:$a}')
+curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers/validate" -d "$TI_BODY" \
+  | jq '{issuer, supported_algorithms, claims_supported, errors}'
+```
+
+Harbor releases older than 2.15.16 and 2.16.1 answer `openid_config_url is required for online validation`. There, add `openid_config_url:(($iss|sub("/$";""))+"/.well-known/openid-configuration")` to the body there. Create the issuer once `errors` is `null`:
+
+```bash
+TI=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d "$TI_BODY" | jq -r '.id // empty')
 ```
 
 **3. Create the federated robot account.** It points at the issuer with `trusted_issuer_id` and carries the permissions. This one can pull from the `wif` project:
