@@ -1,0 +1,260 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: spire
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: spire-server, namespace: spire}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: spire-agent, namespace: spire}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: demo
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: harbor-client, namespace: demo}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: spire-server}
+rules:
+- apiGroups: [authentication.k8s.io]
+  resources: [tokenreviews]
+  verbs: [create]
+- apiGroups: [""]
+  resources: [pods, nodes]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: spire-server}
+subjects: [{kind: ServiceAccount, name: spire-server, namespace: spire}]
+roleRef: {kind: ClusterRole, name: spire-server, apiGroup: rbac.authorization.k8s.io}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: spire-agent}
+rules:
+- apiGroups: [""]
+  resources: [pods, nodes, nodes/proxy]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: spire-agent}
+subjects: [{kind: ServiceAccount, name: spire-agent, namespace: spire}]
+roleRef: {kind: ClusterRole, name: spire-agent, apiGroup: rbac.authorization.k8s.io}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: spire-server, namespace: spire}
+data:
+  server.conf: |
+    server {
+      bind_address = "0.0.0.0"
+      bind_port = "8081"
+      socket_path = "/tmp/spire-server/private/api.sock"
+      trust_domain = "example.org"
+      data_dir = "/run/spire/data"
+      log_level = "INFO"
+      jwt_issuer = "https://spire-oidc.spire.svc.cluster.local"
+      ca_subject {
+        country = ["US"]
+        organization = ["SPIRE"]
+        common_name = ""
+      }
+    }
+    plugins {
+      DataStore "sql" {
+        plugin_data {
+          database_type = "sqlite3"
+          connection_string = "/run/spire/data/datastore.sqlite3"
+        }
+      }
+      NodeAttestor "k8s_psat" {
+        plugin_data {
+          clusters = {
+            "demo" = {
+              service_account_allow_list = ["spire:spire-agent"]
+            }
+          }
+        }
+      }
+      KeyManager "disk" {
+        plugin_data { keys_path = "/run/spire/data/keys.json" }
+      }
+    }
+    health_checks {
+      listener_enabled = true
+      bind_address = "0.0.0.0"
+      bind_port = "8080"
+      live_path = "/live"
+      ready_path = "/ready"
+    }
+  oidc.conf: |
+    log_level = "INFO"
+    domains = ["spire-oidc.spire.svc.cluster.local", "spire-oidc.spire.svc", "spire-oidc"]
+    # Must equal the server's jwt_issuer, or token iss and discovery issuer differ.
+    jwt_issuer = "https://spire-oidc.spire.svc.cluster.local"
+    serving_cert_file {
+      cert_file_path = "/run/oidc-tls/tls.crt"
+      key_file_path = "/run/oidc-tls/tls.key"
+      addr = ":8443"
+    }
+    server_api {
+      address = "unix:///tmp/spire-server/private/api.sock"
+    }
+    health_checks {}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: spire-server, namespace: spire}
+spec:
+  replicas: 1
+  serviceName: spire-server
+  selector: {matchLabels: {app: spire-server}}
+  template:
+    metadata: {labels: {app: spire-server}}
+    spec:
+      serviceAccountName: spire-server
+      containers:
+      - name: spire-server
+        image: ghcr.io/spiffe/spire-server:1.16.0@sha256:ff546f4c62dafc479a0cd79eae9a7b6df2975754d75efd31706098e0d7548837
+        args: ["-config", "/run/spire/config/server.conf"]
+        ports: [{containerPort: 8081}]
+        livenessProbe:
+          httpGet: {path: /live, port: 8080}
+          initialDelaySeconds: 10
+        readinessProbe:
+          httpGet: {path: /ready, port: 8080}
+          initialDelaySeconds: 5
+        volumeMounts:
+        - {name: config, mountPath: /run/spire/config, readOnly: true}
+        - {name: data, mountPath: /run/spire/data}
+        - {name: sock, mountPath: /tmp/spire-server/private}
+      - name: oidc
+        image: ghcr.io/spiffe/oidc-discovery-provider:1.16.0@sha256:455c1bce62c28b005eea5322c7860abef0350fe7def6717ebf37f76e165e45bc
+        args: ["-config", "/run/spire/config/oidc.conf"]
+        ports: [{containerPort: 8443}]
+        volumeMounts:
+        - {name: config, mountPath: /run/spire/config, readOnly: true}
+        - {name: sock, mountPath: /tmp/spire-server/private}
+        - {name: tls, mountPath: /run/oidc-tls, readOnly: true}
+      volumes:
+      - name: config
+        configMap: {name: spire-server}
+      - name: sock
+        emptyDir: {}
+      - name: tls
+        secret: {secretName: spire-oidc-tls}
+  volumeClaimTemplates:
+  - metadata: {name: data}
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: spire-server, namespace: spire}
+spec:
+  selector: {app: spire-server}
+  ports: [{name: grpc, port: 8081, targetPort: 8081}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: spire-oidc, namespace: spire}
+spec:
+  selector: {app: spire-server}
+  ports: [{name: https, port: 443, targetPort: 8443}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: spire-agent, namespace: spire}
+data:
+  agent.conf: |
+    agent {
+      data_dir = "/run/spire"
+      log_level = "INFO"
+      server_address = "spire-server"
+      server_port = "8081"
+      socket_path = "/run/spire/sockets/agent.sock"
+      trust_domain = "example.org"
+      # Demo only. Production: mount the trust bundle and set trust_bundle_path.
+      insecure_bootstrap = true
+    }
+    plugins {
+      NodeAttestor "k8s_psat" {
+        plugin_data { cluster = "demo" }
+      }
+      KeyManager "memory" {
+        plugin_data {}
+      }
+      WorkloadAttestor "k8s" {
+        # kind and other clusters with self-signed kubelet certs. Remove where the kubelet cert verifies.
+        plugin_data { skip_kubelet_verification = true }
+      }
+    }
+    health_checks {
+      listener_enabled = true
+      bind_address = "0.0.0.0"
+      bind_port = "8080"
+      live_path = "/live"
+      ready_path = "/ready"
+    }
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: spire-agent, namespace: spire}
+spec:
+  selector: {matchLabels: {app: spire-agent}}
+  template:
+    metadata: {labels: {app: spire-agent}}
+    spec:
+      hostPID: true
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      serviceAccountName: spire-agent
+      containers:
+      - name: spire-agent
+        image: ghcr.io/spiffe/spire-agent:1.16.0@sha256:ab3a8ce70435374cc5d84c81eabf0278dc046ddbc0a736d59694ba9e5975b1b6
+        args: ["-config", "/run/spire/config/agent.conf"]
+        env:
+        - name: MY_NODE_NAME
+          valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+        livenessProbe:
+          httpGet: {path: /live, port: 8080}
+          initialDelaySeconds: 15
+        volumeMounts:
+        - {name: config, mountPath: /run/spire/config, readOnly: true}
+        - {name: sockets, mountPath: /run/spire/sockets}
+        - {name: token, mountPath: /var/run/secrets/tokens}
+      volumes:
+      - name: config
+        configMap: {name: spire-agent}
+      - name: sockets
+        hostPath: {path: /run/spire/sockets, type: DirectoryOrCreate}
+      - name: token
+        projected:
+          sources:
+          - serviceAccountToken: {path: spire-agent, expirationSeconds: 7200, audience: spire-server}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: harbor-client, namespace: demo, labels: {app: harbor-client}}
+spec:
+  serviceAccountName: harbor-client
+  containers:
+  - name: w
+    image: ghcr.io/spiffe/spire-agent:1.16.0@sha256:ab3a8ce70435374cc5d84c81eabf0278dc046ddbc0a736d59694ba9e5975b1b6
+    command: ["/opt/spire/bin/spire-agent", "api", "watch", "-socketPath", "/run/spire/sockets/agent.sock"]
+    volumeMounts:
+    - {name: sockets, mountPath: /run/spire/sockets, readOnly: true}
+  volumes:
+  - name: sockets
+    hostPath: {path: /run/spire/sockets, type: DirectoryOrCreate}

@@ -34,6 +34,7 @@ The repository used to be called `federated-idp-examples`. GitHub redirects the 
 - Kubernetes 1.34+ (via Service Account tokens)
 - FluxCD 2.10+ (`OCIRepository` and `ImageRepository` with Kubernetes ServiceAccount tokens, see [`examples/flux/`](examples/flux/))
 - Forgejo Actions, including Codeberg (see [`examples/forgejo-actions/`](examples/forgejo-actions/))
+- SPIFFE/SPIRE JWT-SVIDs through the SPIRE OIDC Discovery Provider (see [`examples/spire/`](examples/spire/))
 
 ---
 
@@ -618,6 +619,19 @@ curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
 
 ---
 
+## SPIFFE/SPIRE Example
+
+SPIRE issues JWT-SVIDs to attested workloads, and its OIDC Discovery Provider publishes the signing keys. Add the discovery provider's `jwt_issuer` to Harbor as a Trusted Issuer, over https, with `ca_bundle` if the certificate is not publicly trusted. Match the federated robot on `sub`, which holds the SPIFFE ID, for example `spiffe://example.org/ns/demo/sa/harbor-client`. The workload fetches a JWT-SVID with the Trusted Issuer's audience and uses it as the password. Run this inside the workload, where the agent socket is mounted:
+
+```bash
+spire-agent api fetch jwt -audience <your-registry-domain> -socketPath /run/spire/sockets/agent.sock -output json \
+  | jq -r '.[0].svids[0].svid' | docker login -u spiffe --password-stdin <your-registry-domain>
+```
+
+[`examples/spire/`](examples/spire/) has a SPIRE deployment, the Harbor setup and the token claims.
+
+---
+
 ## How It Works
 
 1. **Token Request**: The CI/CD platform (GitHub Actions, GitLab CI) provides an OIDC token to the job. GitHub uses environment variables and a curl request, while GitLab provides the token directly via `id_tokens`.
@@ -941,6 +955,10 @@ See also the security notes on the [Federated Identity Provider page](https://co
 ### Forgejo Actions
 - [Forgejo Actions OpenID Connect](https://forgejo.org/docs/next/user/actions/security-openid-connect/)
 - [Codeberg hosted Forgejo Actions](https://codeberg.org/actions/meta)
+
+### SPIFFE/SPIRE
+- [SPIRE JWT-SVIDs](https://spiffe.io/docs/latest/deploying/svids/)
+- [SPIRE OIDC Discovery Provider](https://github.com/spiffe/spire/tree/main/support/oidc-discovery-provider)
 
 ### GitLab CI
 - [GitLab OIDC Documentation](https://docs.gitlab.com/ci/yaml/#id_tokens)
