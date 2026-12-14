@@ -70,7 +70,7 @@ kubectl get --raw "$(kubectl get --raw /.well-known/openid-configuration | jq -r
 
 Paste that into the Trusted Issuer. The [Talos example](../../talos/) walks through the same offline setup in more detail.
 
-A Harbor on the same machine or in the cluster can validate online with the cluster CA as `ca_bundle`; see [Harbor Setup](../README.md#harbor-setup). k3s turns anonymous auth off, and validate answers `failed to fetch OpenID discovery document` until it is back on; the [k3s page](../k3s/README.md#online-validation) explains why.
+A Harbor that reaches the API server, such as one in the cluster, can validate online with the cluster CA as `ca_bundle`; see [Harbor Setup](../README.md#harbor-setup) for the issuer, the anonymous discovery binding and egress. k3s turns anonymous auth off, and validate answers `failed to fetch OpenID discovery document` until it is back on; the [k3s page](../k3s/README.md#online-validation) explains why.
 
 The node is a container, so write the k3s drop-in inside the server container and restart the container:
 
