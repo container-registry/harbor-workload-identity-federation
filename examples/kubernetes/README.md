@@ -89,7 +89,7 @@ TI=$(jq -n --argjson k "$JWKS" --arg iss "$ISS" --arg a "$AUD" --arg n my-cluste
 
 If the issuer is publicly reachable, as on EKS, GKE and AKS, let Harbor validate online instead. Give it the issuer URL and no keys. `ISS` is the issuer URL from the command above, and it has to stay exactly that: Harbor fetches the discovery document under the issuer (`/.well-known/openid-configuration`) and refuses the issuer unless the document's `issuer` is the same string, so a trailing slash makes it a different issuer. Harbor reads the keys and the supported claims from the discovery document.
 
-Check it first. `validate` runs every check of the create and saves nothing, so a firewall, an untrusted certificate or an issuer mismatch shows up here with Harbor's own message:
+Check it first. `validate` runs every check of the create and saves nothing, so a firewall, an untrusted certificate or an issuer mismatch shows up here with Harbor's own message. It needs Harbor 2.15.16, 2.16.1 or newer:
 
 ```bash
 TI_BODY=$(jq -n --arg iss "$ISS" --arg a "$AUD" --arg n my-cluster \
@@ -98,7 +98,7 @@ curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers/validate" -d "$TI
   | jq '{issuer, supported_algorithms, claims_supported, errors}'
 ```
 
-Harbor releases older than 2.15.16 and 2.16.1 answer `openid_config_url is required for online validation`. There, add `openid_config_url:(($iss|sub("/$";""))+"/.well-known/openid-configuration")` to the body there. Create the issuer once `errors` is `null`:
+Create the issuer once `errors` is `null`. Harbor 2.15.15 and older, and 2.16.0, have no `validate` call and answer the create with `openid_config_url is required for online validation`. There, skip the check and add `openid_config_url:(($iss|sub("/$";""))+"/.well-known/openid-configuration")` to the body:
 
 ```bash
 TI=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d "$TI_BODY" | jq -r '.id // empty')
