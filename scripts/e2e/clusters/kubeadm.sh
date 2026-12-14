@@ -74,12 +74,7 @@ up() {
   # apt for "kubelet kubeadm kubectl" gets the highest version any configured
   # source offers, and this machine offers its own: the pinned channel logged
   # v1.34 and stood up a v1.37 node.
-  #
-  # The listing is read in full before awk picks from it. Piped straight into
-  # an awk that exits on its first match, apt-cache is left writing to a closed
-  # pipe, and on the runner (where SIGPIPE is ignored) it exits 100 on that
-  # write error with nothing on stderr. The 26.04 image lists a page of its
-  # own kubeadm builds ahead of pkgs.k8s.io, which made that the usual case.
+  # Read the full listing first: awk exiting early breaks the apt-cache pipe.
   local madison pkg
   madison="$(apt-cache madison kubeadm)"
   pkg="$(awk -v repo="stable:/${minor}/deb" '$0 ~ repo {print $3; exit}' <<<"${madison}")"
