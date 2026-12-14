@@ -120,8 +120,10 @@ TI=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d "$TI_BOD
   core:
     extraEnv:
       - name: HARBOR_TRUSTED_ISSUER_EGRESS_ALLOWLIST
-        value: kubernetes.default.svc.cluster.local,10.0.0.10/32
+        value: kubernetes.default.svc.cluster.local,<jwks_uri host>
   ```
+
+  `<jwks_uri host>` is a placeholder. Read the real host from the discovery document with `kubectl get --raw /.well-known/openid-configuration | jq -r .jwks_uri`.
 
 - Harbor trusts the API server certificate. Give the cluster CA as the issuer's `ca_bundle`. Harbor then trusts that CA alone for this issuer's requests, in place of the system roots, so nothing has to be mounted into harbor-core. Without it, validate answers `failed to fetch OpenID discovery document`.
 
@@ -133,7 +135,7 @@ curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers/validate" -d "$TI
   | jq '{issuer, supported_algorithms, errors}'
 ```
 
-On Harbor releases older than 2.15.16 and 2.16.1, add `openid_config_url` to the body as above. Create the issuer once `errors` is `null`:
+`ca_bundle` and `validate` need Harbor 2.15.16, 2.16.1 or newer. On 2.15.15 and older, and 2.16.0, use the offline keys above. Create the issuer once `errors` is `null`:
 
 ```bash
 TI=$(curl -s "${A[@]}" -X POST "https://$H/api/v2.0/trusted-issuers" -d "$TI_BODY" | jq -r '.id // empty')
