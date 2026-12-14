@@ -12,6 +12,7 @@ This directory contains copy-paste starting points for Harbor Federated Robot Ac
 | [`forgejo-actions`](forgejo-actions/) | Push and pull images from Forgejo Actions (Codeberg) using Forgejo OIDC tokens. |
 | [`kubernetes`](kubernetes/) | Install and test the kubelet credential provider for secretless Kubernetes image pulls. Has a page per distribution: kubeadm, EKS, GKE, AKS, k3s, k3d, kind, RKE2, MicroK8s, Exoscale SKS, OpenShift. |
 | [`flux`](flux/) | Keyless GitOps with Flux 2.10: `OCIRepository` and `ImageRepository` authenticate with a ServiceAccount token, and the deployed workload pulls through the kubelet credential provider. |
+| [`spire`](spire/) | Log in, push and pull with a SPIFFE JWT-SVID from SPIRE, validated through the SPIRE OIDC Discovery Provider and matched on the SPIFFE ID. |
 | [`talos`](talos/) | Install the kubelet credential provider on Talos Linux via the official `siderolabs/harbor-credential-provider` system extension for secretless image pulls. |
 
 ## Scripts
