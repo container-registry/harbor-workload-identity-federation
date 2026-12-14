@@ -50,7 +50,9 @@ kubectl get --raw /.well-known/openid-configuration | jq -r .issuer
 Add that issuer to Harbor as a Trusted Issuer. When the issuer is not publicly
 reachable (a common case for on-prem/private clusters), use **offline JWKS
 validation**: fetch the cluster's public keys and paste them into the Trusted Issuer as
-inline JWKS, so Harbor never has to call the API server.
+inline JWKS, so Harbor never has to call the API server. A Harbor that can reach
+the API server can validate online instead, with the cluster CA as the issuer's
+`ca_bundle`; see [Harbor Setup](../kubernetes/README.md#harbor-setup).
 
 ```bash
 # JWKS to paste into the Harbor Trusted Issuer (inline / offline validation)
@@ -67,9 +69,10 @@ H=harbor.example.com
 AUD=harbor.example.com
 A=(-u 'admin:<password>' -H "Content-Type: application/json")
 
-# Feature gate, once per Harbor.
-curl -s "${A[@]}" -X PUT "https://$H/api/v2.0/configurations" \
-  -d '{"enable_commercial_federated_robot_accounts":true}'
+# Feature gate, once per Harbor. On Harbor 2.15 use PUT /api/v2.0/configurations
+# with {"enable_commercial_federated_robot_accounts":true} instead.
+curl -s "${A[@]}" -X PUT "https://$H/api/v2.0/features/enable_commercial_federated_robot_accounts" \
+  -d '{"enabled":true}'
 
 JWKS=$(kubectl get --raw "$(kubectl get --raw /.well-known/openid-configuration | jq -r .jwks_uri)")
 ISS=$(kubectl get --raw /.well-known/openid-configuration | jq -r .issuer)
