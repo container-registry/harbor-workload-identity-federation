@@ -25,7 +25,7 @@ Harbor finds the issuer through the token's `iss`, which is SPIRE's `jwt_issuer`
 ## Prerequisites
 
 - A Kubernetes cluster. The manifest was run on kind.
-- Harbor 2.16.1 or newer with the federated robot account feature. Older releases need `openid_config_url` on the Trusted Issuer as well; see the [GitLab CI section](../../README.md#gitlab-ci-example) of the main README.
+- Harbor 2.15.16, 2.16.1 or newer with the federated robot account feature. The `validate` call and `ca_bundle` used below are not available in 2.15.15 and older, and 2.16.0. Those releases also need `openid_config_url` on the Trusted Issuer; see the [GitLab CI section](../../README.md#gitlab-ci-example) of the main README.
 - harbor-core can reach the discovery provider over https. With Harbor in the same cluster, the in-cluster service name works. With Harbor elsewhere, publish the discovery provider on a host Harbor can reach and set `jwt_issuer` to that URL.
 
 ## 1. Serving Certificate
