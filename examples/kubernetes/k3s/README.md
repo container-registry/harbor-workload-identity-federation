@@ -157,6 +157,11 @@ To remove it, take the drop-in out and restart k3s before deleting the binary, f
 rm -f ~/.config/k3s/config.yaml.d/99-harbor-credential-provider.yaml
 systemctl --user restart k3s-rootless
 rm -rf ~/.config/harbor-credential-provider
+```
+
+The node audience RBAC is cluster-wide: it lets every node ask for a token with that audience. Delete it only when no other node still pulls from Harbor with it, whether set up by hand or by the chart:
+
+```bash
 kubectl delete clusterrolebinding,clusterrole node-harbor-audience-token
 ```
 
