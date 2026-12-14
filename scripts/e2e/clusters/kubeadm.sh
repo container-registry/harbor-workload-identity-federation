@@ -74,8 +74,10 @@ up() {
   # apt for "kubelet kubeadm kubectl" gets the highest version any configured
   # source offers, and this machine offers its own: the pinned channel logged
   # v1.34 and stood up a v1.37 node.
-  local pkg
-  pkg="$(apt-cache madison kubeadm | awk -v repo="stable:/${minor}/deb" '$0 ~ repo {print $3; exit}')"
+  # Read the full listing first: awk exiting early breaks the apt-cache pipe.
+  local madison pkg
+  madison="$(apt-cache madison kubeadm)"
+  pkg="$(awk -v repo="stable:/${minor}/deb" '$0 ~ repo {print $3; exit}' <<<"${madison}")"
   [ -n "${pkg}" ] || fail "no kubeadm package for ${minor} in the repository just added"
 
   log "installing kubelet, kubeadm and kubectl ${pkg}"
